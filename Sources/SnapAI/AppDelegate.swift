@@ -23,8 +23,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     var quickInput: QuickInputController!
     var quickInputModel: QuickInputModel!
     var commandPalette: CommandPaletteController!
-    var historyWindow: HistoryWindowController!
-    var permissionHealth: PermissionHealthController!
     var windowCoordinator: WindowCoordinator!
     var compareWindow: ModelCompareWindowController!
     /// 提交装配(取词→脱敏预览→隐私确认→启动请求),由 LaunchCoordinator 装配。

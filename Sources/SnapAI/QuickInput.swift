@@ -54,6 +54,22 @@ final class QuickInputModel: ObservableObject {
 
     deinit { imageRecognitionTask?.cancel() }
 
+    /// Never combine an external prompt with a previous attachment or silently change its action.
+    func prefill(text incoming: String?, action: AIAction?) throws {
+        guard !isCapturing, !isCropping else { throw SnapAIIntentError.draftConflict }
+        guard incoming != nil || action != nil else { return }
+        if let incoming, incoming.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            throw SnapAIIntentError.emptyInput("预填文本不能为空。打开空白输入框时请省略文本参数。")
+        }
+        let changesText = incoming.map { $0 != text || imageData != nil } ?? false
+        let changesAction = action.map { $0.id != currentAction?.id } ?? false
+        if (changesText || changesAction) && (!text.isEmpty || imageData != nil) {
+            throw SnapAIIntentError.draftConflict
+        }
+        if let action { actionID = action.id }
+        if let incoming { text = incoming }
+    }
+
     func submit() {
         guard !didJustSend, !isCropping else { return }
         guard !isCapturing else {

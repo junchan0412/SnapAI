@@ -76,10 +76,21 @@ final class AISettingsUI: ObservableObject {
 
 @MainActor
 final class SettingsNavigationModel: ObservableObject {
-    @Published var selectedSection: SettingsSection = .model
-    @Published var scrollToProvidersToken: Int = 0
+    @Published private(set) var selectedSection: SettingsSection = .model
+    @Published private(set) var scrollToProvidersToken = 0
+    private(set) var history: HistoryWindowModel?
+    private let settings: AppSettings
+
+    init(settings: AppSettings) { self.settings = settings }
+
+    func releaseHistory() { history = nil }
 
     func select(_ section: SettingsSection) {
+        if section == .history {
+            if history == nil { history = HistoryWindowModel(settings: settings) }
+        } else {
+            history = nil
+        }
         if section == .provider {
             selectedSection = .model
             scrollToProvidersToken &+= 1

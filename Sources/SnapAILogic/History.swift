@@ -13,7 +13,7 @@ private enum HistoryDateFormatting {
 }
 
 /// 一条历史记录(一次问答)
-package struct HistoryEntry: Codable, Identifiable, Equatable {
+package struct HistoryEntry: Codable, Identifiable, Equatable, Sendable {
     package var id: String
     package var date: Date
     package var actionName: String       // 动作名,如「翻译」
@@ -277,7 +277,7 @@ private extension String {
     }
 }
 
-public struct HistoryFilterCriteria: Codable, Equatable {
+public struct HistoryFilterCriteria: Codable, Equatable, Sendable {
     public static let allActions = "全部动作"
     public static let allModels = "全部模型"
     public static let allTags = "全部标签"

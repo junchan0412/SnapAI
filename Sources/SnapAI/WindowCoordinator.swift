@@ -5,7 +5,7 @@ import SnapAILogic
 @MainActor
 final class WindowCoordinator: NSObject, NSWindowDelegate {
     private let settings: AppSettings
-    private let settingsNavigation = SettingsNavigationModel()
+    private let settingsNavigation: SettingsNavigationModel
     private let settingsWindowPinState = SettingsWindowPinState()
     private let onSettingsChange: () -> Void
     private let onPinStateChange: () -> Void
@@ -26,6 +26,7 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
          onPinStateChange: @escaping () -> Void = {},
          onTryQuickInput: @escaping () -> Void = {}) {
         self.settings = settings
+        settingsNavigation = SettingsNavigationModel(settings: settings)
         self.onSettingsChange = onSettingsChange
         self.onPinStateChange = onPinStateChange
         self.onTryQuickInput = onTryQuickInput
@@ -51,6 +52,11 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
 
     func openSettings() {
         showSettings(section: settingsNavigation.selectedSection)
+    }
+
+    func showHistory(matching criteria: HistoryFilterCriteria) {
+        showSettings(section: .history)
+        settingsNavigation.history?.criteria = criteria
     }
 
     func showSettings(section: SettingsSection) {
@@ -153,6 +159,7 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
             guard closedWindow === self.settingsWindow || closedWindow === self.onboardingWindow else { return }
             guard !closedWindow.isVisible else { return }
             closedWindow.contentViewController = nil
+            if closedWindow === self.settingsWindow { self.settingsNavigation.releaseHistory() }
         }
     }
 

@@ -8,10 +8,10 @@ private struct Palette {
 }
 
 private let palettes = [
-    Palette(name: "Aurora", top: 0x119FB3, bottom: 0x10488E, night: 0x0B243F, accent: 0x61F1D8),
-    Palette(name: "Obsidian", top: 0x545A65, bottom: 0x20222D, night: 0x14171B, accent: 0xFFD38B),
-    Palette(name: "Emerald", top: 0x11976B, bottom: 0x075348, night: 0x072A26, accent: 0xC5F88C),
-    Palette(name: "Sunset", top: 0xF96D47, bottom: 0xA01D45, night: 0x421725, accent: 0xFFDC88)
+    Palette(name: "Aurora", top: 0x087BA2, bottom: 0x073566, night: 0x061932, accent: 0x51E8CA),
+    Palette(name: "Obsidian", top: 0x535A62, bottom: 0x24282E, night: 0x14171B, accent: 0xFFD38B),
+    Palette(name: "Emerald", top: 0x13815D, bottom: 0x07463E, night: 0x072A26, accent: 0xC5F88C),
+    Palette(name: "Sunset", top: 0xE5553C, bottom: 0x8B2038, night: 0x421725, accent: 0xFFDC88)
 ]
 
 private enum IconGenerationError: LocalizedError {
@@ -88,25 +88,49 @@ private func renderIcon(theme: Palette, dark: Bool, pixels: Int, destination: UR
         context.restoreGState()
     }
 
-    // 两条相向的对话折角合成 S，ICNS 和侧栏 PNG 都保留透明外缘。
     let tile = CGPath(roundedRect: CGRect(x: 100, y: 100, width: 824, height: 824),
                       cornerWidth: 186, cornerHeight: 186, transform: nil)
     paint(tile, from: dark ? theme.bottom : theme.top, to: dark ? theme.night : theme.bottom, shadow: 12)
-    let stroke = CGMutablePath()
-    stroke.move(to: CGPoint(x: 752, y: 768))
-    stroke.addLine(to: CGPoint(x: 432, y: 768))
-    stroke.addCurve(to: CGPoint(x: 432, y: 456), control1: CGPoint(x: 205, y: 768), control2: CGPoint(x: 205, y: 456))
-    stroke.addLine(to: CGPoint(x: 592, y: 456))
-    stroke.addLine(to: CGPoint(x: 480, y: 568))
-    stroke.addLine(to: CGPoint(x: 432, y: 568))
-    stroke.addCurve(to: CGPoint(x: 432, y: 656), control1: CGPoint(x: 362, y: 568), control2: CGPoint(x: 362, y: 656))
-    stroke.addLine(to: CGPoint(x: 640, y: 656))
-    stroke.closeSubpath()
-    var turn = CGAffineTransform(a: -1, b: 0, c: 0, d: -1, tx: 1024, ty: 1024)
-    if let response = stroke.copy(using: &turn) {
-        paint(response, from: theme.top, to: theme.accent, shadow: 10)
+
+    // Two offset speech bubbles. The lower bubble covers the end of the second line.
+    let prompt = CGMutablePath()
+    prompt.move(to: CGPoint(x: 226, y: 350))
+    prompt.addLine(to: CGPoint(x: 226, y: 661))
+    prompt.addArc(tangent1End: CGPoint(x: 226, y: 783), tangent2End: CGPoint(x: 348, y: 783), radius: 122)
+    prompt.addLine(to: CGPoint(x: 554, y: 783))
+    prompt.addArc(tangent1End: CGPoint(x: 676, y: 783), tangent2End: CGPoint(x: 676, y: 661), radius: 122)
+    prompt.addLine(to: CGPoint(x: 676, y: 566))
+    prompt.addArc(tangent1End: CGPoint(x: 676, y: 444), tangent2End: CGPoint(x: 554, y: 444), radius: 122)
+    prompt.addLine(to: CGPoint(x: 340, y: 444))
+    prompt.closeSubpath()
+    paint(prompt, from: 0xFFFFFF, to: 0xDFEFF7, shadow: 14)
+    context.setFillColor(color(theme.bottom))
+    for (y, width) in [(650.0, 250.0), (555.0, 106.0)] {
+        context.addPath(CGPath(roundedRect: CGRect(x: 320, y: y, width: width, height: 50),
+                               cornerWidth: 25, cornerHeight: 25, transform: nil))
+        context.fillPath()
     }
-    paint(stroke, from: 0xFFFFFF, to: 0xE8F4FA, shadow: 8)
+
+    let reply = CGMutablePath()
+    reply.move(to: CGPoint(x: 800, y: 204))
+    reply.addLine(to: CGPoint(x: 800, y: 436))
+    reply.addCurve(to: CGPoint(x: 622, y: 614), control1: CGPoint(x: 800, y: 535), control2: CGPoint(x: 721, y: 614))
+    reply.addCurve(to: CGPoint(x: 444, y: 436), control1: CGPoint(x: 523, y: 614), control2: CGPoint(x: 444, y: 535))
+    reply.addCurve(to: CGPoint(x: 622, y: 258), control1: CGPoint(x: 444, y: 337), control2: CGPoint(x: 523, y: 258))
+    reply.addLine(to: CGPoint(x: 710, y: 258))
+    reply.closeSubpath()
+    paint(reply, from: theme.accent, to: theme.accent, shadow: 18)
+
+    let glint = CGMutablePath()
+    glint.move(to: CGPoint(x: 622, y: 553))
+    glint.addQuadCurve(to: CGPoint(x: 739, y: 436), control: CGPoint(x: 645, y: 459))
+    glint.addQuadCurve(to: CGPoint(x: 622, y: 319), control: CGPoint(x: 645, y: 413))
+    glint.addQuadCurve(to: CGPoint(x: 505, y: 436), control: CGPoint(x: 599, y: 413))
+    glint.addQuadCurve(to: CGPoint(x: 622, y: 553), control: CGPoint(x: 599, y: 459))
+    glint.closeSubpath()
+    context.addPath(glint)
+    context.setFillColor(color(dark ? theme.night : theme.bottom))
+    context.fillPath()
 
     guard let png = bitmap.representation(using: .png, properties: [:]) else {
         throw IconGenerationError.pngEncodingFailed

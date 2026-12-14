@@ -1,7 +1,9 @@
 import Foundation
 import SQLite3
 
-package final class HistoryStore {
+// All SQLite connection and file identity access is serialized by access(_:).
+// The shared status and initial database setup have their own process-wide locks.
+package final class HistoryStore: @unchecked Sendable {
     package static let shared = HistoryStore()
     private static let statusLock = NSLock()
     private static let bootstrapLock = NSLock()

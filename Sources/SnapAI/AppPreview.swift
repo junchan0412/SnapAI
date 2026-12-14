@@ -9,10 +9,8 @@ final class AppPreviewDelegate: NSObject, NSApplicationDelegate {
     private let defaultsSuite = "com.snapai.preview.session.\(UUID().uuidString)"
     private var windows: WindowCoordinator?
     private var result: FloatingPanelController?
-    private var history: HistoryWindowController?
     private var quickInput: QuickInputController?
     private var commands: CommandPaletteController?
-    private var health: PermissionHealthController?
     private let previewDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("SnapAI-Preview-\(UUID().uuidString)")
     private let previewStartedAt = ProcessInfo.processInfo.systemUptime
 
@@ -65,6 +63,7 @@ final class AppPreviewDelegate: NSObject, NSApplicationDelegate {
             showResult(characterCount: Int(surface.split(separator: "-").last ?? "10000"))
         case "quick": showQuickInput()
         case "history", "empty-history", "history-settings": windows?.showSettings(section: .history)
+        case "history-filtered": windows?.showHistory(matching: HistoryFilterCriteria(tagFilter: "产品", favoriteOnly: true))
         case "commands": showCommands()
         case "welcome": windows?.showOnboarding()
         case "actions": windows?.showSettings(section: .actions)
@@ -214,11 +213,6 @@ final class AppPreviewDelegate: NSObject, NSApplicationDelegate {
         return body + String(repeating: "文", count: target - body.count)
     }
 
-    private func showHistory() {
-        history = HistoryWindowController(settings: settings, reopen: { [weak self] _ in self?.showResult() })
-        history?.show()
-    }
-
     private func showQuickInput() {
         let model = QuickInputModel(settings: settings)
         model.actionID = settings.enabledActions.first?.id ?? ""
@@ -245,12 +239,14 @@ final class AppPreviewDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func showCommands() {
-        commands = CommandPaletteController { [weak self] in
+        commands = CommandPaletteController(searchHistory: { [weak self] criteria in
+            self?.windows?.showHistory(matching: criteria)
+        }) { [weak self] in
             [CommandPaletteItem(scope: .actions, id: "ask", title: "提问", subtitle: "理解选中的文字，获得简洁回答", systemImage: "text.bubble", keywords: "问答", shortcutText: "⌥ A", perform: { self?.showResult() }),
              CommandPaletteItem(scope: .actions, id: "translate", title: "翻译", subtitle: "中英互译，保留原文语气", systemImage: "character.bubble", keywords: "语言", shortcutText: "⌥ T", perform: { self?.showResult() }),
              CommandPaletteItem(scope: .actions, id: "polish", title: "润色", subtitle: "让表达清晰自然，确认后写回", systemImage: "pencil.line", keywords: "改写", shortcutText: "⌥ P", perform: { self?.showResult() }),
              CommandPaletteItem(scope: .models, id: "model", title: "切换到 gpt-4.1", subtitle: "OpenAI", systemImage: "cpu", keywords: "模型", perform: { self?.windows?.showSettings(section: .model) }),
-             CommandPaletteItem(scope: .recent, id: "history", title: "如何让团队协作更高效？", subtitle: "提问 · gpt-4.1", systemImage: "clock.arrow.circlepath", keywords: "记录", perform: { self?.showHistory() }),
+             CommandPaletteItem(scope: .recent, id: "history", title: "如何让团队协作更高效？", subtitle: "提问 · gpt-4.1", systemImage: "clock.arrow.circlepath", keywords: "记录", perform: { self?.windows?.showSettings(section: .history) }),
              CommandPaletteItem(id: "settings", title: "AI 模型设置", subtitle: "管理供应商、模型和路由策略", systemImage: "cpu", keywords: "设置", perform: { self?.windows?.openSettings() })]
         }
         commands?.show()

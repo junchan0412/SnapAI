@@ -2,7 +2,7 @@ import Foundation
 import Combine
 import SnapAILogic
 
-struct HistoryWindowPresentation {
+struct HistoryWindowPresentation: Sendable {
     var criteria: HistoryFilterCriteria
     var entries: [HistoryEntry]
     var actionNames: [String]
@@ -12,40 +12,25 @@ struct HistoryWindowPresentation {
     var totalCount: Int
 }
 
+@MainActor
 final class HistoryWindowModel: ObservableObject {
-    @Published var query = "" {
-        didSet { criteriaDidChange(queryChanged: query != oldValue) }
-    }
-    @Published var actionFilter = HistoryFilterCriteria.allActions {
-        didSet { criteriaDidChange() }
-    }
-    @Published var modelFilter = HistoryFilterCriteria.allModels {
-        didSet { criteriaDidChange() }
-    }
-    @Published var tagFilter = HistoryFilterCriteria.allTags {
-        didSet { criteriaDidChange() }
-    }
-    @Published var favoriteOnly = false {
-        didSet { criteriaDidChange() }
+    @Published var criteria = HistoryFilterCriteria() {
+        didSet {
+            guard criteria != oldValue else { return }
+            scheduleRefresh(delay: HistoryWindowRefreshPolicy.delay(queryChanged: criteria.query != oldValue.query))
+        }
     }
     @Published private(set) var presentation: HistoryWindowPresentation
-    @Published private(set) var savedFilters: [SavedHistoryFilter]
     @Published private(set) var isRefreshing = false
     var tagDrafts: [String: String] = [:]
 
     private var sourceEntries: [HistoryEntry]
     private var sourceLimit: Int
     private let historyStore: HistoryStore
-    private var sourceRevision: UInt64 = 0
-    private var refreshGeneration: UInt64 = 0
-    private var refreshWorkItem: DispatchWorkItem?
+    private typealias Facets = (actions: [String], models: [String], tags: [String])
+    private var cachedFacets: Facets?
     private var activeSearch: Progress?
-    private var isComputing = false
-    private var readyGeneration: UInt64?
-    private var facetRevision: UInt64?
-    private var cachedFacets = (actions: [String](), models: [String](), tags: [String]())
-    private var suppressCriteriaRefresh = false
-    private var cancellables = Set<AnyCancellable>()
+    private var historyObservation: AnyCancellable?
     private let refreshQueue = DispatchQueue(label: "com.snapai.history-window-refresh",
                                              qos: .userInitiated)
 
@@ -53,16 +38,10 @@ final class HistoryWindowModel: ObservableObject {
         sourceEntries = settings.history
         sourceLimit = settings.historyLimit
         historyStore = settings.persistenceHistoryStore
-        savedFilters = settings.savedHistoryFilters
-        presentation = HistoryWindowPresentation(criteria: HistoryFilterCriteria(),
-                                                   entries: settings.history,
-                                                   actionNames: [HistoryFilterCriteria.allActions],
-                                                   modelNames: [HistoryFilterCriteria.allModels],
-                                                   tagNames: [HistoryFilterCriteria.allTags],
-                                                   canCreateContextProfile: settings.history.contains(where: HistoryContextProfileBuilder.isUsableForContext),
-                                                   totalCount: settings.history.count)
+        presentation = Self.makePresentation(criteria: HistoryFilterCriteria(), entries: sourceEntries,
+                                             filtered: sourceEntries, facets: ([], [], []))
 
-        settings.$history
+        historyObservation = settings.$history
             .combineLatest(settings.$historyLimit)
             .dropFirst()
             .receive(on: DispatchQueue.main)
@@ -70,146 +49,60 @@ final class HistoryWindowModel: ObservableObject {
                 guard let self else { return }
                 self.sourceEntries = entries
                 self.sourceLimit = limit
-                self.sourceRevision &+= 1
+                self.cachedFacets = nil
                 self.scheduleRefresh(delay: 0)
             }
-            .store(in: &cancellables)
 
         scheduleRefresh(delay: 0)
-
-        settings.$savedHistoryFilters
-            .dropFirst()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] filters in
-                self?.savedFilters = filters
-            }
-            .store(in: &cancellables)
     }
 
     deinit {
         activeSearch?.cancel()
-        refreshWorkItem?.cancel()
     }
 
-    func resetFilters() {
-        apply(criteria: HistoryFilterCriteria())
-    }
+    func resetFilters() { criteria = HistoryFilterCriteria() }
 
-    func apply(criteria: HistoryFilterCriteria) {
-        suppressCriteriaRefresh = true
-        query = criteria.query
-        actionFilter = criteria.actionFilter
-        modelFilter = criteria.modelFilter
-        tagFilter = criteria.tagFilter
-        favoriteOnly = criteria.favoriteOnly
-        suppressCriteriaRefresh = false
-        scheduleRefresh(delay: 0)
-    }
-
-    var criteria: HistoryFilterCriteria {
-        HistoryFilterCriteria(query: query,
-                              actionFilter: actionFilter,
-                              modelFilter: modelFilter,
-                              tagFilter: tagFilter,
-                              favoriteOnly: favoriteOnly)
-    }
-
-    func refreshImmediately() {
-        scheduleRefresh(delay: 0)
-    }
-
-    private func criteriaDidChange(queryChanged: Bool = false) {
-        guard !suppressCriteriaRefresh else { return }
-        scheduleRefresh(delay: HistoryWindowRefreshPolicy.delay(queryChanged: queryChanged))
-    }
+    func refreshImmediately() { scheduleRefresh(delay: 0) }
 
     private func scheduleRefresh(delay: TimeInterval) {
+        // Only the current request may publish either fast or semantic results.
         activeSearch?.cancel()
-        refreshGeneration &+= 1
-        let generation = refreshGeneration
-        refreshWorkItem?.cancel()
-        readyGeneration = nil
-        if !isRefreshing {
-            isRefreshing = true
-        }
-
-        let workItem = DispatchWorkItem { [weak self] in
-            self?.startRefresh(generation: generation)
-        }
-        refreshWorkItem = workItem
-        if delay > 0 {
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: workItem)
-        } else {
-            DispatchQueue.main.async(execute: workItem)
-        }
-    }
-
-    private func startRefresh(generation: UInt64) {
-        guard generation == refreshGeneration else { return }
-        guard !isComputing else {
-            readyGeneration = generation
-            return
-        }
-        isComputing = true
-        readyGeneration = nil
-        let criteria = criteria
-        let entries = sourceEntries
-        let limit = sourceLimit
-        let revision = sourceRevision
-        let searchProgress = Progress(totalUnitCount: 1)
-        activeSearch = searchProgress
-        refreshQueue.async { [weak self] in
-            guard let self else { return }
-            if self.facetRevision != revision {
-                self.cachedFacets = (HistoryFilterCriteria.facetValues(entries.map(\.displayActionName)),
-                                     HistoryFilterCriteria.facetValues(entries.map(\.displayModelFilterName)),
-                                     HistoryFilterCriteria.facetValues(entries.flatMap(\.displayTags)))
-                self.facetRevision = revision
-            }
-            let facets = self.cachedFacets
-            let filtered = HistorySearch.filteredEntries(
-                criteria: criteria,
-                memoryEntries: entries,
-                limit: limit,
-                searchStore: self.historyStore.search,
-                shouldCancel: { searchProgress.isCancelled },
-                onFastResults: { [weak self] filtered in
-                    let presentation = Self.makePresentation(criteria: criteria,
-                                                             entries: entries,
-                                                             filtered: filtered,
-                                                             facets: facets)
-                    DispatchQueue.main.async { [weak self] in
-                        guard let self, !searchProgress.isCancelled,
-                              HistoryWindowRefreshPolicy.shouldPublish(requestGeneration: generation,
-                                                                       latestGeneration: self.refreshGeneration) else { return }
-                        self.presentation = presentation
-                    }
-                })
-            let presentation = Self.makePresentation(criteria: criteria,
-                                                      entries: entries,
-                                                      filtered: filtered,
-                                                      facets: facets)
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                self.isComputing = false
-                self.activeSearch = nil
-                if !searchProgress.isCancelled, HistoryWindowRefreshPolicy.shouldPublish(requestGeneration: generation,
-                                                           latestGeneration: self.refreshGeneration) {
+        let search = Progress(totalUnitCount: 1)
+        activeSearch = search
+        if !isRefreshing { isRefreshing = true }
+        refreshQueue.asyncAfter(deadline: .now() + delay) {
+            [weak self, criteria, entries = sourceEntries, limit = sourceLimit, historyStore, cachedFacets] in
+            guard !search.isCancelled else { return }
+            let facets = cachedFacets ?? (HistoryFilterCriteria.facetValues(entries.map(\.displayActionName)),
+                                          HistoryFilterCriteria.facetValues(entries.map(\.displayModelFilterName)),
+                                          HistoryFilterCriteria.facetValues(entries.flatMap(\.displayTags)))
+            let publish = { [weak self] (filtered: [HistoryEntry], final: Bool) in
+                guard !search.isCancelled else { return }
+                let presentation = Self.makePresentation(criteria: criteria, entries: entries,
+                                                         filtered: filtered, facets: facets)
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.activeSearch === search else { return }
+                    self.cachedFacets = facets
                     self.presentation = presentation
-                    self.isRefreshing = false
-                }
-                if let ready = self.readyGeneration {
-                    self.readyGeneration = nil
-                    self.startRefresh(generation: ready)
+                    if final {
+                        self.activeSearch = nil
+                        self.isRefreshing = false
+                    }
                 }
             }
+            let filtered = HistorySearch.filteredEntries(
+                criteria: criteria, memoryEntries: entries, limit: limit,
+                searchStore: historyStore.search,
+                shouldCancel: { search.isCancelled },
+                onFastResults: { publish($0, false) })
+            publish(filtered, true)
         }
     }
 
-    private static func makePresentation(criteria: HistoryFilterCriteria,
+    nonisolated private static func makePresentation(criteria: HistoryFilterCriteria,
                                          entries: [HistoryEntry],
                                          filtered: [HistoryEntry],
-                                         facets: (actions: [String], models: [String], tags: [String])) -> HistoryWindowPresentation {
+                                         facets: Facets) -> HistoryWindowPresentation {
         return HistoryWindowPresentation(
             criteria: criteria,
             entries: filtered,
@@ -227,7 +120,7 @@ final class HistoryWindowModel: ObservableObject {
         )
     }
 
-    private static func facetOptions(allValue: String,
+    nonisolated private static func facetOptions(allValue: String,
                                      values: [String],
                                      currentValue: String) -> [String] {
         var options = [allValue] + values

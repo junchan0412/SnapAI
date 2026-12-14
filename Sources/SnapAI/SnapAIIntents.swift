@@ -96,7 +96,7 @@ struct SnapAISwitchModelIntent: AppIntent {
     var provider: String?
 
     @Parameter(title: "模型", description: "填写已启用的模型名，例如 gpt-4o。")
-    var model: String?
+    var model: String
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> {
@@ -104,7 +104,8 @@ struct SnapAISwitchModelIntent: AppIntent {
             throw SnapAIIntentError.appUnavailable("SnapAI 未在运行。")
         }
         let providerQuery = provider?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
-        let modelQuery = model?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+        let modelQuery = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !modelQuery.isEmpty else { throw AutomationURLParseError.missingModel }
         let outcome = try delegate.switchModelFromAutomation(providerQuery: providerQuery, modelQuery: modelQuery)
         return .result(value: outcome)
     }

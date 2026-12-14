@@ -126,14 +126,10 @@ struct SettingsView: View {
 
     @ViewBuilder
     private var settingsContentSurface: some View {
-        if navigation.selectedSection.sidebarSection == .history {
-            historyTab
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else {
-            selectedSectionContent
-                .frame(maxWidth: 880, maxHeight: .infinity, alignment: .topLeading)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        }
+        selectedSectionContent
+            .frame(maxWidth: navigation.selectedSection == .history ? .infinity : 880,
+                   maxHeight: .infinity, alignment: .topLeading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     @ViewBuilder
@@ -144,7 +140,10 @@ struct SettingsView: View {
         case .actions:
             actionsTab
         case .history:
-            historyTab
+            if let history = navigation.history {
+                HistoryWindowView(settings: settings, model: history, reopen: onReopenHistory,
+                                  resume: onResumeConversation, onSettingsCommit: commit)
+            }
         case .general:
             generalTab
         case .permission:
@@ -171,13 +170,6 @@ struct SettingsView: View {
                               applyCommit: applyCommit)
     }
 
-    private var historyTab: some View {
-        HistorySettingsSection(settings: settings,
-                               commit: commit,
-                               onReopen: onReopenHistory,
-                               onResume: onResumeConversation)
-    }
-
     private var generalTab: some View {
         GeneralSettingsSection(settings: settings,
                                permissionState: perm,
@@ -188,13 +180,10 @@ struct SettingsView: View {
     }
 
     private var permissionTab: some View {
-        PermissionSettingsSection(settings: settings,
-                                  permissionState: perm,
-                                  navigation: navigation,
-                                  hotKeyFailures: hotKeyFailures,
-                                  textCaptureStatus: textCaptureStatus,
-                                  writeBackStatus: writeBackStatus,
-                                  recentAIRequestStatus: recentAIRequestStatus)
+        PermissionHealthView(model: PermissionHealthModel(
+            settings: settings, hotKeyFailures: hotKeyFailures, textCaptureStatus: textCaptureStatus,
+            writeBackStatus: writeBackStatus, recentAIRequestStatus: recentAIRequestStatus
+        ), onNavigateToModels: { navigation.select(.provider) })
     }
 
     private func commit() {

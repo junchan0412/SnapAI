@@ -645,11 +645,27 @@ func testAutomationURLCommandParsing() {
     for example in AutomationURLCommand.examples {
         expect((try? AutomationURLCommand.parse(example)) != nil, "every displayed example parses")
     }
+    expect((try? AutomationURLCommand.parse("snapai://run?text=中文%26%23%2526+test")) ==
+           .run(actionQuery: nil, text: "中文&#%26+test"), "decode mixed Unicode and escapes exactly once")
+    let filters = HistoryFilterCriteria(query: "签名 & #1+%", actionFilter: "总结", modelFilter: "a/b",
+                                        tagFilter: "tag=1&clear=true", favoriteOnly: true)
+    let historyURL = try? AutomationURLCommand.historySearchURL(matching: filters)
+    expect(historyURL.flatMap { try? AutomationURLCommand.parse($0.absoluteString) } == .searchHistory(filters),
+           "filter link builder escapes command-like text and preserves all criteria")
     let actionID = "翻译 & 复核/#?+%"
     let link = try? AutomationURLCommand.quickInputURL(actionID: actionID)
     expect(link.flatMap { AutomationURLCommand.parse($0) } == .openQuickInput(text: nil, actionQuery: actionID),
            "generated action links round-trip escaped IDs without carrying text")
     let invalid: [(String, AutomationURLParseError)] = [
+        ("history?clear=", .emptyParameter("clear")), ("history/cl/ear", .unsupportedCommand),
+        ("history/cl%2Fear", .unsupportedCommand), ("toggle/fallback?enabled=", .emptyParameter("enabled")),
+        ("history?clear=%20", .invalidBooleanValue("clear")),
+        ("toggle/redaction?enabled=%20", .invalidBooleanValue("enabled")),
+        ("quick?text=%20", .emptyParameter("text")), ("quick-input?q=", .emptyParameter("text")),
+        ("history/context?export=true", .ambiguousOperation), ("history/export?context", .ambiguousOperation),
+        ("history?clear=true&query=hidden", .filteredClear), ("history/clear?tag=hidden", .filteredClear),
+        ("history?delete_all=true&favorite=false", .filteredClear), ("history/clear?unknown", .filteredClear),
+        ("run/%20?text=hidden", .malformedURL), ("toggle/fallback/on?name=redaction", .conflictingParameter("name")),
         ("history/context?clear=true", .ambiguousOperation), ("history/clear?copy=true", .ambiguousOperation),
         ("toggle/privacy-preview/off?enabled=true", .conflictingParameter("enabled")),
         ("palette/typo", .unsupportedCommand), ("updates/no", .unsupportedCommand),
@@ -838,12 +854,12 @@ func testAutomationURLCommandParsing() {
            "explicit off reset query suppresses history reset path subcommands")
     expect(AutomationURLCommand.parse(URL(string: "snapai://history/clear?clear=true&reset=off")!) == .openHistory,
            "explicit false-equivalent history clear parameter wins over conflicting true parameters")
-    expect(AutomationURLCommand.parse(URL(string: "snapai://history?clear=true&query=release")!) == .openHistory,
-           "does not clear all history when a clear URL also carries a search filter")
-    expect(AutomationURLCommand.parse(URL(string: "snapai://history/clear?tag=%E9%A1%B9%E7%9B%AEA")!) == .openHistory,
-           "does not clear all history when a clear path also carries a tag filter")
-    expect(AutomationURLCommand.parse(URL(string: "snapai://history?delete_all=true&favorite=true")!) == .openHistory,
-           "does not clear all history when a clear URL also carries a favorite filter")
+    expect(AutomationURLCommand.parse(URL(string: "snapai://history")!) == .openHistory,
+           "plain links open history without replacing an existing search")
+    expect((try? AutomationURLCommand.parse("snapai://history?q=a%26b&tag=项目&action=总结&model=local&favorite=true")) ==
+           .searchHistory(HistoryFilterCriteria(query: "a&b", actionFilter: "总结", modelFilter: "local",
+                                                tagFilter: "项目", favoriteOnly: true)),
+           "history links apply all five filters without exporting or mutating history")
     expect(AutomationURLCommand.parse(URL(string: "snapai://history?export=true")!) == .copyHistoryMarkdown(),
            "parses history export URL as copy markdown command")
     expect(AutomationURLCommand.parse(URL(string: "snapai://history/export")!) == .copyHistoryMarkdown(),
@@ -912,8 +928,6 @@ func testAutomationURLCommandParsing() {
            "parses snake_case history create-context flag")
     expect(AutomationURLCommand.parse(URL(string: "snapai:///history/create-context-profile?tag=%E9%A1%B9%E7%9B%AEA&profile_name=%E9%A1%B9%E7%9B%AEA%E8%AE%B0%E5%BF%86&entry_limit=2&max_field_chars=120")!) == .createHistoryContext(criteria: HistoryFilterCriteria(tagFilter: "项目A"), options: AutomationHistoryContextOptions(name: "项目A记忆", maxEntries: 2, maxFieldCharacters: 120)),
            "parses path-only history create-context-profile subcommand with snake_case context options")
-    expect(AutomationURLCommand.parse(URL(string: "snapai://history/context?export=true")!) == .copyHistoryMarkdown(),
-           "history export flag takes precedence over context path command")
     expect(AutomationURLCommand.parse(URL(string: "snapai://health")!) == .openPermissionHealth,
            "parses health URL as permission health center")
     expect(AutomationURLCommand.parse(URL(string: "snapai://permission_health")!) == .openPermissionHealth,
@@ -1074,25 +1088,25 @@ func testAutomationURLCommandParsing() {
            "context clear query takes precedence over status path command")
     expect(AutomationURLCommand.parse(URL(string: "snapai://context/clear?name=clear")!) == .switchContext(profileQuery: "clear"),
            "explicit context query can still select a profile named clear")
-    expect(AutomationURLCommand.parse(URL(string: "snapai://toggle/privacy-preview?enabled=true")!) == .setToggle(commandQuery: "privacy-preview", enabled: true),
+    expect(AutomationURLCommand.parse(URL(string: "snapai://toggle/privacy-preview?enabled=true")!) == .setToggle(.privacyPreview, enabled: true),
            "parses toggle URL path with explicit enabled value")
-    expect(AutomationURLCommand.parse(URL(string: "snapai:///toggle/privacy-preview?enabled=true")!) == .setToggle(commandQuery: "privacy-preview", enabled: true),
+    expect(AutomationURLCommand.parse(URL(string: "snapai:///toggle/privacy-preview?enabled=true")!) == .setToggle(.privacyPreview, enabled: true),
            "parses path-only toggle URL argument")
-    expect(AutomationURLCommand.parse(URL(string: "snapai://toggle/privacy-preview/on")!) == .setToggle(commandQuery: "privacy-preview", enabled: true),
+    expect(AutomationURLCommand.parse(URL(string: "snapai://toggle/privacy-preview/on")!) == .setToggle(.privacyPreview, enabled: true),
            "parses toggle path state as enabled value")
-    expect(AutomationURLCommand.parse(URL(string: "snapai:///toggle/fallback/off")!) == .setToggle(commandQuery: "fallback", enabled: false),
+    expect(AutomationURLCommand.parse(URL(string: "snapai:///toggle/fallback/off")!) == .setToggle(.fallback, enabled: false),
            "parses path-only toggle path state as disabled value")
-    expect(AutomationURLCommand.parse(URL(string: "snapai://toggle/privacy-preview?enabled=启用")!) == .setToggle(commandQuery: "privacy-preview", enabled: true),
+    expect(AutomationURLCommand.parse(URL(string: "snapai://toggle/privacy-preview?enabled=启用")!) == .setToggle(.privacyPreview, enabled: true),
            "parses Chinese enabled boolean aliases")
-    expect(AutomationURLCommand.parse(URL(string: "snapai://toggle/privacy-preview?enabled")!) == .setToggle(commandQuery: "privacy-preview", enabled: true),
+    expect(AutomationURLCommand.parse(URL(string: "snapai://toggle/privacy-preview?enabled")!) == .setToggle(.privacyPreview, enabled: true),
            "parses flag-style toggle enabled URL")
-    expect(AutomationURLCommand.parse(URL(string: "snapai://toggle?name=fallback&enabled=false")!) == .setToggle(commandQuery: "fallback", enabled: false),
+    expect(AutomationURLCommand.parse(URL(string: "snapai://toggle?name=fallback&enabled=false")!) == .setToggle(.fallback, enabled: false),
            "parses toggle URL query with explicit disabled value")
-    expect(AutomationURLCommand.parse(URL(string: "snapai://toggle?name=fallback&enabled=禁用")!) == .setToggle(commandQuery: "fallback", enabled: false),
+    expect(AutomationURLCommand.parse(URL(string: "snapai://toggle?name=fallback&enabled=禁用")!) == .setToggle(.fallback, enabled: false),
            "parses Chinese disabled boolean aliases")
-    expect(AutomationURLCommand.parse(URL(string: "snapai://toggle/redaction")!) == .setToggle(commandQuery: "redaction", enabled: nil),
+    expect(AutomationURLCommand.parse(URL(string: "snapai://toggle/redaction")!) == .setToggle(.redaction, enabled: nil),
            "parses toggle URL without enabled value as toggle intent")
-    expect(AutomationURLCommand.parse(URL(string: "snapai://toggle/history-metadata/on")!) == .setToggle(commandQuery: "history-metadata", enabled: true),
+    expect(AutomationURLCommand.parse(URL(string: "snapai://toggle/history-metadata/on")!) == .setToggle(.historyMetadataOnly, enabled: true),
            "parses history metadata-only toggle URL path state")
     expect(AutomationURLCommand.parse(URL(string: "snapai://routing?preference=quality")!) == .setRoutingPreference(.quality),
            "parses routing preference URL query")

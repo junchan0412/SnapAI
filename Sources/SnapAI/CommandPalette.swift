@@ -16,18 +16,19 @@ struct CommandPaletteItem: Identifiable {
     var shortcutText: String? = nil
     var perform: () -> Void
 
-    var searchableKeywords: String {
+    private var searchableKeywords: String {
         MarkdownExportSafety.keywords([
             keywords,
             CommandPaletteMatcher.shortcutSearchKeywords(shortcutText)
         ], maxLength: 1_600)
     }
 
-    static func uniqued(_ items: [CommandPaletteItem]) -> [CommandPaletteItem] {
+    static func indexed(_ items: [CommandPaletteItem]) -> [CommandPaletteItem] {
         let ids = CommandIdentifier.uniqued(items.map(\.id))
         return zip(items, ids).map { item, id in
             var copy = item
             copy.id = id
+            copy.keywords = item.searchableKeywords
             return copy
         }
     }
@@ -45,7 +46,7 @@ final class CommandPaletteModel: ObservableObject {
     private var items: [CommandPaletteItem] = []
 
     func replaceItems(_ items: [CommandPaletteItem]) {
-        self.items = CommandPaletteItem.uniqued(items)
+        self.items = CommandPaletteItem.indexed(items)
         filter()
     }
 
@@ -62,7 +63,7 @@ final class CommandPaletteModel: ObservableObject {
         selectedIndex = 0
         let candidates = scope == .all ? items : items.filter { $0.scope == scope }
         filteredItems = CommandPaletteMatcher.ranked(candidates, query: query) { item in
-            (item.title, item.subtitle, item.searchableKeywords)
+            (item.title, item.subtitle, item.keywords)
         }
     }
 }
@@ -72,10 +73,13 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
     private var panel: FloatingPanel?
     private var hostingView: NSHostingView<CommandPaletteView>?
     private let itemProvider: () -> [CommandPaletteItem]
+    private let searchHistory: (HistoryFilterCriteria) -> Void
     private let model = CommandPaletteModel()
-    private var escMonitor: Any?
+    private var keyMonitor: Any?
 
-    init(itemProvider: @escaping () -> [CommandPaletteItem]) {
+    init(searchHistory: @escaping (HistoryFilterCriteria) -> Void,
+         itemProvider: @escaping () -> [CommandPaletteItem]) {
+        self.searchHistory = searchHistory
         self.itemProvider = itemProvider
         super.init()
     }
@@ -85,6 +89,7 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
         model.scope = .all
         model.replaceItems(itemProvider())
         let view = CommandPaletteView(model: model, onClose: { [weak self] in self?.hide() },
+                                      onSearchHistory: { [weak self] in self?.openHistory() },
                                       onRun: { [weak self] item in self?.run(item) })
         let panel: FloatingPanel
         if let existing = self.panel, let hostingView {
@@ -104,7 +109,7 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
         panel.center()
         FloatingPanelPresentation.present(panel)
         NSApp.activate(ignoringOtherApps: true)
-        installEscMonitor()
+        installKeyMonitor()
         DispatchQueue.main.async { [weak self] in
             guard let hosting = self?.hostingView else { return }
             if let textField = hosting.firstSubview(ofType: NSTextField.self) {
@@ -113,13 +118,19 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
         }
     }
 
+    private func openHistory() {
+        let query = model.query.trimmingCharacters(in: .whitespacesAndNewlines)
+        hide()
+        searchHistory(HistoryFilterCriteria(query: query))
+    }
+
     private func run(_ item: CommandPaletteItem) {
         hide()
         item.perform()
     }
 
     func hide() {
-        removeEscMonitor()
+        removeKeyMonitor()
         model.replaceItems([])
         FloatingPanelPresentation.dismiss(panel)
     }
@@ -128,18 +139,24 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
         hide()
     }
 
-    private func installEscMonitor() {
-        removeEscMonitor()
-        escMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
+    private func installKeyMonitor() {
+        removeKeyMonitor()
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
             guard let self, event.window === self.panel else { return event }
             if let editor = self.panel?.firstResponder as? NSTextView, editor.hasMarkedText() {
                 return event
             }
-            if event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command,
+            let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+            if flags == .command && (event.keyCode == 36 || event.keyCode == 76) {
+                self.openHistory()
+                return nil
+            }
+            if flags == .command,
                let digit = Int(event.charactersIgnoringModifiers ?? ""), (1...CommandScope.allCases.count).contains(digit) {
                 self.model.scope = CommandScope.allCases[digit - 1]
                 return nil
             }
+            guard flags.isEmpty else { return event }
             switch event.keyCode {
             case 53: // esc
                 self.hide()
@@ -160,8 +177,8 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
         }
     }
 
-    private func removeEscMonitor() {
-        if let m = escMonitor { NSEvent.removeMonitor(m); escMonitor = nil }
+    private func removeKeyMonitor() {
+        if let m = keyMonitor { NSEvent.removeMonitor(m); keyMonitor = nil }
     }
 }
 
@@ -181,6 +198,7 @@ struct CommandPaletteView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var model: CommandPaletteModel
     var onClose: () -> Void
+    let onSearchHistory: () -> Void
     let onRun: (CommandPaletteItem) -> Void
     @FocusState private var searching: Bool
 
@@ -230,6 +248,7 @@ struct CommandPaletteView: View {
                 .fixedSize()
                 .help("按 ⌘1 至 ⌘4 切换搜索范围")
                 .onChange(of: model.scope) { searching = true }
+                SnapAIKeycap(text: "⌘1–4").accessibilityHidden(true)
                 Spacer()
                 Text("\(filteredItems.count) 项")
                     .font(.callout.monospacedDigit())
@@ -282,19 +301,24 @@ struct CommandPaletteView: View {
             SnapAIFormDivider(inset: 0)
 
             HStack(spacing: 6) {
-                HStack(spacing: 4) {
+                if model.selectedItem != nil {
                     SnapAIKeycap(text: "↑↓")
                     Text("选择").padding(.trailing, 8)
-                }
-                HStack(spacing: 4) {
                     SnapAIKeycap(text: "↩")
                     Text("执行")
                 }
                 Spacer()
-                SnapAIKeycap(text: "⌘1–4")
-                Text("切换范围")
+                Button(action: onSearchHistory) {
+                    HStack(spacing: 6) {
+                        Label("搜索全部历史", systemImage: "clock.arrow.circlepath")
+                        SnapAIKeycap(text: "⌘↩")
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("在全部历史记录中查找当前关键词（⌘↩）")
             }
-            .font(.system(size: 11))
+            .font(.system(size: 12))
             .foregroundStyle(.secondary)
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
@@ -319,12 +343,12 @@ struct CommandPaletteView: View {
 
                 VStack(alignment: .leading, spacing: 1.5) {
                     Text(item.title)
-                        .font(.system(size: 13, weight: .medium))
+                        .font(.system(size: 14, weight: .medium))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
                     if !item.subtitle.isEmpty {
                         Text(item.subtitle)
-                            .font(.system(size: 11))
+                            .font(.system(size: 12))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }

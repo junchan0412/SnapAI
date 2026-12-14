@@ -30,8 +30,8 @@ ls SnapAI.app/Contents/Resources/Metadata.appintents   # version.json + extract.
    ```
 3. **打开「快捷指令」→ 新建快捷指令 → 搜索动作**。可搜「SnapAI」,或直接搜动作名:
    - `用 SnapAI 处理文本` —— 参数「文本」**省略时读剪贴板**,「动作」留空用第一个启用动作;
-   - `打开 SnapAI 快捷提问` —— 可预填文本;
-   - `切换 SnapAI 模型` —— 按供应商 + 模型名。
+   - `打开 SnapAI 快捷提问` —— 可预填文本。省略参数会保留原稿，预填内容与草稿或附件冲突时返回 `draft_conflict`。
+   - `切换 SnapAI 模型` —— 模型名必填。多个供应商启用了同名模型时，请同时指定供应商。
    也可以用顶部的「App 快捷指令」(AppShortcutsProvider 提供的即时短语)。
 4. **首次运行会弹授权**:允许 SnapAI 打开、允许读取剪贴板。Intent 标了
    `openAppWhenRun`,所以 SnapAI 会先被拉起再执行。

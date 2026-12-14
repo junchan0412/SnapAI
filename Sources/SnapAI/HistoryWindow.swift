@@ -7,8 +7,7 @@ struct HistoryWindowView: View {
     @ObservedObject var model: HistoryWindowModel
     var reopen: (HistoryEntry) -> Void
     var resume: ((ConversationSession) -> Void)? = nil
-    var embeddedInWorkspace: Bool = false
-    var onSettingsCommit: (() -> Void)? = nil
+    let onSettingsCommit: () -> Void
 
     @State private var showConversationLibrary = false
     @State private var showRetentionSettings = false
@@ -27,12 +26,15 @@ struct HistoryWindowView: View {
             historyToolbar(presentation: presentation)
             SnapAIFormDivider(inset: 0)
 
-            if presentation.entries.isEmpty {
+            if model.isRefreshing && model.criteria != presentation.criteria {
+                ProgressView("正在筛选历史记录…")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if presentation.entries.isEmpty {
                 emptyState(presentation: presentation)
             } else {
                 HSplitView {
                     historyList(presentation: presentation)
-                        .frame(minWidth: 236, idealWidth: 276, maxWidth: 330)
+                        .frame(minWidth: 208, idealWidth: 260, maxWidth: 330)
                     if let entry = selectedEntry(in: presentation) {
                         historyDetail(entry)
                             .frame(minWidth: 360, maxWidth: .infinity, maxHeight: .infinity)
@@ -40,7 +42,6 @@ struct HistoryWindowView: View {
                 }
             }
         }
-        .background(embeddedInWorkspace ? Color.clear : SnapAIUI.Surface.canvas)
         .onChange(of: focusedTagID) { _, focusedID in
             commitTagDrafts(except: focusedID)
         }
@@ -95,7 +96,7 @@ struct HistoryWindowView: View {
                 operationCoordinator.showError("未能清空全部历史或会话，请稍后重试。")
                 return
             }
-            onSettingsCommit?()
+            onSettingsCommit()
             operationCoordinator.showSuccess("已清空全部历史记录")
         }
     }
@@ -106,23 +107,12 @@ struct HistoryWindowView: View {
 
     private func historyToolbar(presentation: HistoryWindowPresentation) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            if !embeddedInWorkspace {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text("历史与会话")
-                        .font(SnapAIUI.Typography.windowTitle)
-                    Text("\(presentation.entries.count) 条")
-                        .font(SnapAIUI.Typography.metaText)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                }
-            }
-
             HStack(spacing: 8) {
                 HStack(spacing: 7) {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
-                    TextField("搜索原文、结果、模型或语义…", text: $model.query)
+                    TextField("搜索原文、结果、模型或语义…", text: $model.criteria.query)
                         .accessibilityLabel("搜索历史记录")
                         .textFieldStyle(.plain)
                         .font(SnapAIUI.Typography.bodyText)
@@ -130,9 +120,9 @@ struct HistoryWindowView: View {
                         .onSubmit { model.refreshImmediately() }
                     if model.isRefreshing {
                         ProgressView().controlSize(.mini)
-                    } else if !model.query.isEmpty {
+                    } else if !model.criteria.query.isEmpty {
                         Button {
-                            model.query = ""
+                            model.criteria.query = ""
                         } label: {
                             Image(systemName: "xmark.circle.fill")
                                 .foregroundStyle(.secondary)
@@ -146,16 +136,18 @@ struct HistoryWindowView: View {
                 .snapAIGlassField(radius: SnapAIUI.controlRadius)
 
                 Button {
-                    model.favoriteOnly.toggle()
+                    model.criteria.favoriteOnly.toggle()
                 } label: {
                     HStack(spacing: 4) {
-                        Image(systemName: model.favoriteOnly ? "star.fill" : "star")
-                            .foregroundStyle(model.favoriteOnly ? SnapAIUI.StatusColor.warning : .secondary)
+                        Image(systemName: model.criteria.favoriteOnly ? "star.fill" : "star")
+                            .foregroundStyle(model.criteria.favoriteOnly ? SnapAIUI.StatusColor.warning : .secondary)
                         Text("收藏")
                     }
-                    .snapAIChip(active: model.favoriteOnly)
+                    .snapAIChip(active: model.criteria.favoriteOnly)
                 }
                 .buttonStyle(.plain)
+                .accessibilityValue(model.criteria.favoriteOnly ? "仅显示收藏" : "显示全部")
+                .help("仅显示收藏的记录")
 
                 Button {
                     showFilters.toggle()
@@ -182,9 +174,11 @@ struct HistoryWindowView: View {
 
                 Menu {
                     Button("复制筛选结果", systemImage: "doc.on.doc", action: copyFilteredHistory)
+                        .disabled(presentation.entries.isEmpty)
                     Button("导出筛选结果…", systemImage: "square.and.arrow.down") {
                         exportFilteredHistory()
                     }
+                    .disabled(presentation.entries.isEmpty)
                     Button("转为上下文包…", systemImage: "text.badge.plus", action: createContextProfileFromFilteredHistory)
                         .disabled(!presentation.canCreateContextProfile)
                     Divider()
@@ -201,6 +195,7 @@ struct HistoryWindowView: View {
                 .menuIndicator(.hidden)
                 .fixedSize()
                 .help("整理、导出与清空历史")
+                .accessibilityLabel("历史记录操作")
 
                 Button {
                     showRetentionSettings.toggle()
@@ -217,6 +212,12 @@ struct HistoryWindowView: View {
 
             if !model.criteria.isDefault {
                 HStack(spacing: 8) {
+                    if !model.isRefreshing {
+                        Text("\(presentation.entries.count) / \(presentation.totalCount) 条")
+                            .font(.callout.monospacedDigit().weight(.medium))
+                            .fixedSize()
+                            .accessibilityLabel("共 \(presentation.totalCount) 条，匹配 \(presentation.entries.count) 条")
+                    }
                     Text(model.criteria.summaryText)
                         .font(SnapAIUI.Typography.metaText)
                         .foregroundStyle(.secondary)
@@ -245,7 +246,7 @@ struct HistoryWindowView: View {
                 Stepper("\(settings.historyLimit) 条", value: $settings.historyLimit, in: 0...500, step: 10)
                     .font(SnapAIUI.Typography.metaText)
                     .accessibilityLabel("保留历史记录条数")
-                    .onChange(of: settings.historyLimit) { onSettingsCommit?() }
+                    .onChange(of: settings.historyLimit) { onSettingsCommit() }
             }
 
             VStack(alignment: .leading, spacing: 6) {
@@ -262,7 +263,7 @@ struct HistoryWindowView: View {
                     .pickerStyle(.segmented)
                     .controlSize(.small)
                     .frame(width: 190)
-                    .onChange(of: settings.historyContentStorage) { onSettingsCommit?() }
+                    .onChange(of: settings.historyContentStorage) { onSettingsCommit() }
                 }
                 Text(settings.historyContentStorage.description)
                     .font(.system(size: 11))
@@ -279,7 +280,7 @@ struct HistoryWindowView: View {
                     Spacer()
                     Button("清零") {
                         settings.actionUsageCounts = [:]
-                        onSettingsCommit?()
+                        onSettingsCommit()
                     }
                     .buttonStyle(.link)
                     .font(.system(size: 11))
@@ -319,13 +320,13 @@ struct HistoryWindowView: View {
     private func filterPopover(presentation: HistoryWindowPresentation) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("按条件筛选").font(SnapAIUI.Typography.sectionTitle)
-            Picker("动作", selection: $model.actionFilter) {
+            Picker("动作", selection: $model.criteria.actionFilter) {
                 ForEach(presentation.actionNames, id: \.self) { Text($0).tag($0) }
             }
-            Picker("模型", selection: $model.modelFilter) {
+            Picker("模型", selection: $model.criteria.modelFilter) {
                 ForEach(presentation.modelNames, id: \.self) { Text($0).tag($0) }
             }
-            Picker("标签", selection: $model.tagFilter) {
+            Picker("标签", selection: $model.criteria.tagFilter) {
                 ForEach(presentation.tagNames, id: \.self) { Text($0).tag($0) }
             }
             SnapAIFormDivider(inset: 0)
@@ -345,15 +346,24 @@ struct HistoryWindowView: View {
         Menu {
             Button("保存当前筛选…", systemImage: "plus", action: saveCurrentFilter)
                 .disabled(model.criteria.isDefault)
-            if !model.savedFilters.isEmpty {
+            Button("复制筛选链接（含搜索词）", systemImage: "link") {
+                do {
+                    let link = try AutomationURLCommand.historySearchURL(matching: model.criteria)
+                    operationCoordinator.copy(text: link.absoluteString,
+                                              successMessage: "已复制筛选链接，包含搜索词与筛选条件",
+                                              emptyMessage: "请先设置筛选条件。")
+                } catch { operationCoordinator.showError(error.localizedDescription) }
+            }
+            .disabled(model.criteria.isDefault)
+            if !settings.savedHistoryFilters.isEmpty {
                 Divider()
-                ForEach(model.savedFilters) { filter in
+                ForEach(settings.savedHistoryFilters) { filter in
                     Button(filter.displayName) { applySavedFilter(filter) }
                         .help(filter.subtitle)
                 }
                 Divider()
                 Menu("删除已保存筛选") {
-                    ForEach(model.savedFilters) { filter in
+                    ForEach(settings.savedHistoryFilters) { filter in
                         Button(filter.displayName, role: .destructive) {
                             settings.deleteSavedHistoryFilter(id: filter.id)
                         }
@@ -367,7 +377,7 @@ struct HistoryWindowView: View {
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
-        .help("已保存的筛选条件")
+        .help("保存筛选条件或复制筛选链接")
         .accessibilityLabel("已保存筛选")
     }
 
@@ -397,7 +407,7 @@ struct HistoryWindowView: View {
                         .lineLimit(2)
                     Text(entry.modelDisplayText)
                         .font(.system(size: 10.5))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
                 .padding(.vertical, 5)
@@ -587,7 +597,7 @@ struct HistoryWindowView: View {
             } else if settings.historyLimit == 0 {
                 Button("开启历史记录（保留 100 条）") {
                     settings.historyLimit = 100
-                    onSettingsCommit?()
+                    onSettingsCommit()
                 }
                 .buttonStyle(SnapAIPrimaryButtonStyle(compact: true))
                 .padding(.top, 4)
@@ -624,21 +634,22 @@ struct HistoryWindowView: View {
         alert.addButton(withTitle: "取消")
 
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
-        field.stringValue = suggestedSavedFilterName()
+        let criteria = model.criteria
+        field.stringValue = AppSettings.sanitizedSavedHistoryFilterName(criteria.summaryText)
         field.placeholderString = "筛选名称"
         alert.accessoryView = field
+        alert.window.initialFirstResponder = field
 
         guard alert.runModal() == .alertFirstButtonReturn else { return }
-        _ = settings.upsertSavedHistoryFilter(name: field.stringValue,
-                                              criteria: model.criteria)
+        guard settings.upsertSavedHistoryFilter(name: field.stringValue, criteria: criteria) != nil else {
+            operationCoordinator.showError("请填写筛选名称，再保存当前筛选。")
+            return
+        }
+        operationCoordinator.showSuccess("已添加到筛选书签")
     }
 
     private func applySavedFilter(_ filter: SavedHistoryFilter) {
         commitTagDrafts(except: nil)
-        model.apply(criteria: filter.criteria)
-    }
-
-    private func suggestedSavedFilterName() -> String {
-        AppSettings.sanitizedSavedHistoryFilterName(model.criteria.summaryText)
+        model.criteria = filter.criteria
     }
 }

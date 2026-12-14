@@ -42,6 +42,7 @@ private final class AppRuntimeSmokeDelegate: NSObject, NSApplicationDelegate {
             await testCancellationAndErrors()
             await testUnavailableReplacement()
             await testHistorySaveFailureAndDisabledHistory()
+            await testHistoryNavigation()
             testCommandPaletteSelection()
             await testQuickInputSubmissionAcceptance()
             await testPanelPresentationRace()
@@ -300,6 +301,34 @@ private final class AppRuntimeSmokeDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    private func testHistoryNavigation() async {
+        let settings = settings("history-navigation")
+        settings.history = ["first", "second"].map { id in
+            HistoryEntry(id: id, date: Date(), actionName: "提问", source: id, output: "ok",
+                         provider: "Local", model: "fixture", isFavorite: id == "second", tags: [id])
+        }
+        let navigation = SettingsNavigationModel(settings: settings)
+        check(navigation.history == nil, "history search is lazy")
+        navigation.select(.history)
+        guard let model = navigation.history else { failures.append("missing history model"); return }
+        model.criteria.query = "first"
+        model.criteria = HistoryFilterCriteria(tagFilter: "second", favoriteOnly: true)
+        await waitUntil("latest history search finishes") { !model.isRefreshing }
+        check(model.presentation.entries.map(\.id) == ["second"] && model.presentation.criteria == model.criteria,
+              "replacing a pending search applies all filters together")
+        navigation.select(.history)
+        check(navigation.history === model, "reselecting history preserves filters")
+        model.resetFilters()
+        await waitUntil("reset restores history") { !model.isRefreshing }
+        check(model.presentation.entries.count == 2, "reset restores all entries")
+        settings.history = Array(settings.history.prefix(1))
+        await waitUntil("history source changes invalidate filter options") {
+            !model.isRefreshing && model.presentation.totalCount == 1 && !model.presentation.tagNames.contains("second")
+        }
+        navigation.select(.general)
+        check(navigation.history == nil, "leaving history releases its search model")
+    }
+
     private func testCommandPaletteSelection() {
         let model = CommandPaletteModel()
         var executed = -1
@@ -333,8 +362,35 @@ private final class AppRuntimeSmokeDelegate: NSObject, NSApplicationDelegate {
         let color = NSColor(deviceRed: 0.2, green: 0.4, blue: 0.8, alpha: 1)
         for x in 0..<2 { for y in 0..<2 { bitmap.setColor(color, atX: x, y: y) } }
         let image = bitmap.representation(using: .png, properties: [:])!
+        do {
+            try model.prefill(text: "  first  ", action: nil)
+            try model.prefill(text: nil, action: nil)
+            check(model.text == "  first  ", "opening without parameters preserves a prefilled draft")
+        } catch { failures.append("valid quick input prefill failed") }
+        model.text = ""
         model.attachImage(SnapAIImagePayload(data: image, mimeType: "image/png"))
+        do {
+            try model.prefill(text: "external", action: nil)
+            failures.append("external text must not inherit an old image")
+        } catch {
+            check((error as? SnapAIIntentError)?.code == "draft_conflict" && model.text.isEmpty && model.imageData == image,
+                  "a rejected automation prefill leaves the full attachment intact")
+        }
         model.text = "  retained draft  "
+        do {
+            try model.prefill(text: model.text, action: nil)
+            failures.append("matching text must not reuse a previous screenshot")
+        } catch {
+            check((error as? SnapAIIntentError)?.code == "draft_conflict" && model.imageData == image,
+                  "an identical prompt does not authorize reusing the draft image")
+        }
+        let previousID = model.actionID
+        do {
+            try model.prefill(text: "external", action: AIAction(name: "different"))
+            failures.append("prefill overwrote draft")
+        } catch {
+            check(model.actionID == previousID && model.text == "  retained draft  ", "prefill changes are atomic")
+        }
         model.submit()
         check(model.text == "  retained draft  " && model.imageData == image && !model.didJustSend,
               "missing submission handlers preserve the text and image draft")

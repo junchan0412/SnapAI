@@ -13,6 +13,7 @@ enum SnapAIIntentError: LocalizedError, CustomNSError {
     case timedOut
     case requestFailed(String)
     case emptyResponse
+    case draftConflict
 
     var code: String {
         switch self {
@@ -25,6 +26,7 @@ enum SnapAIIntentError: LocalizedError, CustomNSError {
         case .cancelled: return "cancelled"
         case .timedOut: return "timed_out"
         case .requestFailed: return "request_failed"
+        case .draftConflict: return "draft_conflict"
         case .emptyResponse: return "empty_response"
         }
     }
@@ -39,6 +41,7 @@ enum SnapAIIntentError: LocalizedError, CustomNSError {
         case .cancelled: return "已取消 SnapAI 处理。"
         case .timedOut: return "SnapAI 处理超时，请重试或增加等待时间。"
         case .requestFailed(let message): return SensitiveTextSanitizer.sanitizedMessage(message)
+        case .draftConflict: return "快捷提问正在编辑。请先完成截图或裁剪，发送或移除草稿和附件后再试。"
         case .emptyResponse: return "AI 未返回正文，请重试。"
         }
     }
@@ -56,6 +59,7 @@ enum SnapAIIntentError: LocalizedError, CustomNSError {
         case .cancelled: return 5
         case .timedOut: return 6
         case .requestFailed: return 7
+        case .draftConflict: return 11
         case .emptyResponse: return 8
         }
     }

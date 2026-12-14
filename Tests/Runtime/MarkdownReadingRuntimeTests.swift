@@ -177,7 +177,7 @@ func runMarkdownReadingRuntimeTests() async -> [String] {
             hosting.layoutSubtreeIfNeeded()
             return recorder.readyCount >= 2 && recorder.bottomIsVisible
         }
-        check(initialBottom, size, "initial presentation and its bottom anchor reach the viewport")
+        check(initialBottom, size, "initial presentation and its bottom anchor reach the viewport, \(recorder.geometryDescription)")
         guard let outerScroll = recorder.scrollView else {
             check(false, size, "the hosted Markdown uses a real enclosing NSScrollView")
             continue
@@ -185,7 +185,7 @@ func runMarkdownReadingRuntimeTests() async -> [String] {
         check(await settle(hosting, outerScroll), size, "initial lazy layout settles")
         let initialReadyCount = recorder.readyCount
         check(initialReadyCount == 2, size, "presentation and first bottom appearance notify exactly once each (got \(initialReadyCount))")
-        check(recorder.bottomIsVisible, size, "the final Markdown block stays reachable after initial layout")
+        check(recorder.bottomIsVisible, size, "the final Markdown block stays reachable after initial layout, \(recorder.geometryDescription)")
         check((outerScroll.documentView?.bounds.height ?? 0) > outerScroll.contentView.bounds.height * 3,
               size, "the fixture requires enough vertical scrolling to recycle offscreen blocks")
 

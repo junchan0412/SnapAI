@@ -9,12 +9,6 @@ public enum CommandPaletteMatcher {
         "！", "？", "“", "”", "‘", "’", "—", "…", "·", "～"
     ]
 
-    private struct RankedItem<T> {
-        var index: Int
-        var item: T
-        var score: Int
-    }
-
     public static func matches(title: String,
                                subtitle: String,
                                keywords: String,
@@ -35,36 +29,34 @@ public enum CommandPaletteMatcher {
         let title = title.lowercased()
         let subtitle = subtitle.lowercased()
         let keywords = keywords.lowercased()
-        let searchable = "\(title) \(subtitle) \(keywords)"
         let titleCompact = compactSearchText(title)
         let subtitleCompact = compactSearchText(subtitle)
         let keywordsCompact = compactSearchText(keywords)
-        let searchableCompact = "\(titleCompact) \(subtitleCompact) \(keywordsCompact)"
 
         var total = 0
         for term in terms {
-            let compactTerm = term
-            guard searchable.contains(term) || searchableCompact.contains(compactTerm) else { return nil }
             if title == term {
                 total += 120
             } else if title.hasPrefix(term) {
                 total += 90
             } else if title.contains(term) {
                 total += 70
-            } else if !compactTerm.isEmpty, titleCompact.hasPrefix(compactTerm) {
+            } else if titleCompact.hasPrefix(term) {
                 total += 60
-            } else if !compactTerm.isEmpty, titleCompact.contains(compactTerm) {
+            } else if titleCompact.contains(term) {
                 total += 50
             } else if subtitle.hasPrefix(term) {
                 total += 45
             } else if subtitle.contains(term) {
                 total += 35
-            } else if !compactTerm.isEmpty, subtitleCompact.contains(compactTerm) {
+            } else if subtitleCompact.contains(term) {
                 total += 30
             } else if keywords.contains(term) {
                 total += 25
-            } else if !compactTerm.isEmpty, keywordsCompact.contains(compactTerm) {
+            } else if keywordsCompact.contains(term) {
                 total += 20
+            } else {
+                return nil
             }
         }
         total += max(0, 20 - title.count / 4)
@@ -76,7 +68,7 @@ public enum CommandPaletteMatcher {
                                  fields: (T) -> (title: String, subtitle: String, keywords: String)) -> [T] {
         let terms = normalizedTerms(query)
         guard !terms.isEmpty else { return items }
-        let ranked: [RankedItem<T>] = items.enumerated().compactMap { index, item in
+        let ranked: [(index: Int, item: T, score: Int)] = items.enumerated().compactMap { index, item in
             let values = fields(item)
             guard let score = score(title: values.title,
                                     subtitle: values.subtitle,
@@ -84,7 +76,7 @@ public enum CommandPaletteMatcher {
                                     terms: terms) else {
                 return nil
             }
-            return RankedItem(index: index, item: item, score: score)
+            return (index, item, score)
         }
         return ranked.sorted {
             if $0.score != $1.score { return $0.score > $1.score }
@@ -206,8 +198,6 @@ public enum CommandPaletteMatcher {
     }
 
     private static func compactSearchText(_ text: String) -> String {
-        text
-            .lowercased()
-            .filter { !isQuerySeparator($0) }
+        text.filter { !isQuerySeparator($0) }
     }
 }

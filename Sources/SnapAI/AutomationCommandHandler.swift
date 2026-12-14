@@ -13,7 +13,7 @@ extension AppDelegate {
     }
 
     @objc func handleAutomationURL(_ event: NSAppleEventDescriptor,
-                                           withReplyEvent replyEvent: NSAppleEventDescriptor) {
+                                   withReplyEvent replyEvent: NSAppleEventDescriptor) {
         do {
             guard let raw = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue else {
                 throw AutomationURLParseError.malformedURL
@@ -22,8 +22,8 @@ extension AppDelegate {
         } catch {
             replyEvent.setParam(NSAppleEventDescriptor(int32: Int32(paramErr)), forKeyword: keyErrorNumber)
             replyEvent.setParam(NSAppleEventDescriptor(string: error.localizedDescription), forKeyword: keyErrorString)
-            let examples = error is AutomationURLParseError ? "\n\n示例\n" + AutomationURLCommand.examples.joined(separator: "\n") : ""
-            showAutomationAlert(error.localizedDescription + examples)
+            if case SnapAIIntentError.privacyCancelled = error { return }
+            showAutomationAlert(error.localizedDescription)
         }
     }
 
@@ -38,27 +38,33 @@ extension AppDelegate {
             previousApp = nil
             previousSelectionSnapshot = nil
             previousCaptureMethod = nil
-            runQuickInput(text: text,
-                          action: action,
-                          autoReplaceEnabled: AutomationWriteBackPolicy.url.autoReplaceEnabled)
+            guard runQuickInput(text: text, action: action,
+                                autoReplaceEnabled: AutomationWriteBackPolicy.url.autoReplaceEnabled) else {
+                throw SnapAIIntentError.privacyCancelled
+            }
         case let .openQuickInput(text, actionQuery):
-            if let actionQuery = actionQuery?.trimmingCharacters(in: .whitespacesAndNewlines), !actionQuery.isEmpty {
-                guard let action = actionForAutomation(query: actionQuery) else {
+            let action = try actionQuery.map { query in
+                guard let selected = actionForAutomation(query: query) else {
                     throw SnapAIIntentError.actionUnavailable
                 }
-                quickInputModel.actionID = action.id
+                return selected
+            }
+            do {
+                try quickInputModel.prefill(text: text, action: action)
+            } catch SnapAIIntentError.draftConflict {
+                if !quickInputModel.isCapturing && !quickInputModel.isCropping { quickInput.show() }
+                throw SnapAIIntentError.draftConflict
             }
             previousApp = currentCaptureTargetApp()
             previousSelectionSnapshot = nil
             previousCaptureMethod = nil
-            if let text {
-                quickInputModel.text = text
-            }
             quickInput.show()
         case let .openSettings(section):
             showSettings(section: settingsSection(for: section))
         case .openHistory:
             openHistoryWindow()
+        case let .searchHistory(criteria):
+            windowCoordinator.showHistory(matching: criteria)
         case .clearHistory:
             clearHistory()
         case let .copyHistoryMarkdown(criteria):
@@ -91,8 +97,8 @@ extension AppDelegate {
             copyContextStatus()
         case .clearContext:
             clearContextFromAutomation()
-        case let .setToggle(commandQuery, enabled):
-            try setToggleFromAutomation(commandQuery: commandQuery, enabled: enabled)
+        case let .setToggle(toggle, enabled):
+            setToggleFromAutomation(toggle, enabled: enabled)
         case let .setRoutingPreference(preference):
             setRoutingPreferenceFromAutomation(preference)
         case let .setWorkMode(mode):
@@ -124,7 +130,7 @@ extension AppDelegate {
     }
 
     @discardableResult
-    func switchModelFromAutomation(providerQuery: String?, modelQuery: String?) throws -> String {
+    func switchModelFromAutomation(providerQuery: String?, modelQuery: String) throws -> String {
         guard let selection = AutomationModelSelection.resolve(providerQuery: providerQuery,
                                                                modelQuery: modelQuery,
                                                                settings: settings) else {
@@ -212,7 +218,7 @@ extension AppDelegate {
                                                              criteria: criteria,
                                                              maxEntries: options.maxEntries ?? HistoryContextProfileBuilder.defaultMaxEntries,
                                                              maxFieldCharacters: options.maxFieldCharacters ?? HistoryContextProfileBuilder.defaultMaxFieldCharacters) else {
-            openHistoryWindow()
+            windowCoordinator.showHistory(matching: criteria)
             return
         }
         if let name = options.name?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -243,11 +249,10 @@ extension AppDelegate {
         HistorySearch.filteredEntries(criteria: criteria,
                                       memoryEntries: settings.history,
                                       limit: settings.historyLimit,
-                                      searchStore: HistoryStore.shared.search)
+                                      searchStore: settings.persistenceHistoryStore.search)
     }
 
-    func setToggleFromAutomation(commandQuery: String?, enabled: Bool?) throws {
-        guard let command = SettingsToggleCommand.resolve(commandQuery) else { throw AutomationURLParseError.invalidToggle }
+    private func setToggleFromAutomation(_ command: SettingsToggleCommand, enabled: Bool?) {
         let target = enabled ?? !command.isEnabled(in: settings)
         command.setEnabled(target, in: settings)
         settings.save()

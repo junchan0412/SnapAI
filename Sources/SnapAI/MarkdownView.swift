@@ -8,7 +8,7 @@ struct MarkdownView: View, Equatable {
     var onCopyCode: (String) -> Void = { _ in }
     var bottomAnchorID: String?
     @StateObject private var model = MarkdownPresentationModel()
-    @State private var notifiedBottomAnchorText: String?
+    @State private var loadedTailText: String?
     @State private var notifiedPresentationText: String?
 
     static func == (lhs: MarkdownView, rhs: MarkdownView) -> Bool {
@@ -35,18 +35,23 @@ struct MarkdownView: View, Equatable {
     }
 
     private func content(_ presentation: MarkdownPresentation) -> some View {
-        LazyVStack(alignment: .leading, spacing: 10) {
-            ForEach(presentation.blocks.indices, id: \.self) { index in
-                view(for: presentation.blocks[index], index: index)
+        VStack(spacing: 0) {
+            LazyVStack(alignment: .leading, spacing: 10) {
+                ForEach(presentation.blocks.indices, id: \.self) { index in
+                    view(for: presentation.blocks[index], index: index)
+                }
+                if let bottomAnchorID, loadedTailText != text {
+                    Color.clear.frame(height: 1).id(bottomAnchorID)
+                        .accessibilityHidden(true)
+                        .onAppear { loadedTailText = text }
+                }
             }
-            if let bottomAnchorID {
+            // Use the lazy target to load the last rows, then pin to the measured
+            // edge outside the lazy stack. Its estimate can move as tables lay out.
+            if let bottomAnchorID, loadedTailText == text {
                 Color.clear.frame(height: 1).id(bottomAnchorID)
                     .accessibilityHidden(true)
-                    .onAppear {
-                        guard notifiedBottomAnchorText != text else { return }
-                        notifiedBottomAnchorText = text
-                        onPresentationReady()
-                    }
+                    .onAppear { onPresentationReady() }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -147,7 +152,7 @@ private struct CodeBlockView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text((language?.isEmpty == false ? language! : "code").lowercased())
+                Text(language.flatMap { $0.isEmpty ? nil : $0.lowercased() } ?? "code")
                     .font(.system(size: 11, weight: .medium, design: .monospaced))
                     .foregroundStyle(.secondary)
                 Spacer()

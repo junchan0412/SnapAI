@@ -215,6 +215,7 @@ public enum AutomationURLParseError: LocalizedError, Equatable {
     case invalidToggle
     case emptyParameter(String)
     case ambiguousOperation
+    case filteredClear
     case missingModel
     case missingText
 
@@ -230,11 +231,12 @@ public enum AutomationURLParseError: LocalizedError, Equatable {
         case .invalidWorkMode: return "工作模式 mode 支持 standard、privacy、speed、quality。"
         case .invalidTypewriterSpeed: return "动画速度 speed 支持 off、slow、normal、fast。"
         case .invalidLimit(let name): return "参数 \(name) 需要正整数，例如 12。"
-        case .conflictingParameter(let name): return "参数 \(name) 出现多次，请只保留一个值。"
+        case .conflictingParameter(let name): return "参数 \(name) 重复或与路径冲突，请只保留一个值。"
         case .invalidSection: return "设置分区可用 model、provider、actions、history、general、permission。"
-        case .invalidToggle: return "请指定开关名称，例如 snapai://toggle/privacy-preview/on。"
+        case .invalidToggle: return "开关支持 privacy-preview、redaction、history-metadata、auto-route 和 fallback。例如 snapai://toggle/privacy-preview/on。"
         case .emptyParameter(let key): return "参数 \(key) 不能为空。请填写内容或移除该参数。"
-        case .ambiguousOperation: return "清空历史不能与导出或创建上下文同时使用。请分别调用。"
+        case .ambiguousOperation: return "每次只能执行一种历史操作。请分别使用 history/export、history/context 或 history/clear。"
+        case .filteredClear: return "清空历史不支持筛选。要查看匹配记录，请移除 clear。要清空全部记录，请使用 snapai://history/clear 并在应用中确认。"
         case .missingModel: return "请指定已启用的模型。同名模型需要指定供应商，例如 snapai://model?provider=OpenAI&model=gpt-4o。"
         case .missingText: return "请填写有效正文，例如 snapai://run?text=Hello。只想打开输入框时请省略 text 和处理选项。"
         }
@@ -246,6 +248,7 @@ public enum AutomationURLCommand: Equatable {
     case openQuickInput(text: String?, actionQuery: String? = nil)
     case openSettings(section: String?)
     case openHistory
+    case searchHistory(HistoryFilterCriteria)
     case clearHistory
     case copyHistoryMarkdown(criteria: HistoryFilterCriteria = HistoryFilterCriteria())
     case createHistoryContext(criteria: HistoryFilterCriteria = HistoryFilterCriteria(),
@@ -257,13 +260,13 @@ public enum AutomationURLCommand: Equatable {
     case copyPermissionRecoverySuggestions
     case revealInstallLog
     case copyInstallLogPath
-    case switchModel(providerQuery: String?, modelQuery: String?)
+    case switchModel(providerQuery: String?, modelQuery: String)
     case switchContext(profileQuery: String?)
     case copyContext(profileQuery: String?)
     case copyEffectiveSystemPrompt
     case copyContextStatus
     case clearContext
-    case setToggle(commandQuery: String?, enabled: Bool?)
+    case setToggle(SettingsToggleCommand, enabled: Bool?)
     case setRoutingPreference(AIRoutingPreference?)
     case setWorkMode(WorkModePreset?)
     case setDockIcon(Bool?)
@@ -282,9 +285,32 @@ public enum AutomationURLCommand: Equatable {
         return url
     }
 
+    /// Build a read-only search link. Omitted fields mean all actions, models or tags.
+    public static func historySearchURL(matching criteria: HistoryFilterCriteria) throws -> URL {
+        var items: [URLQueryItem] = []
+        for (key, value, defaultValue) in [("q", criteria.query, ""),
+                                            ("action", criteria.actionFilter, HistoryFilterCriteria.allActions),
+                                            ("model", criteria.modelFilter, HistoryFilterCriteria.allModels),
+                                            ("tag", criteria.tagFilter, HistoryFilterCriteria.allTags)] where value != defaultValue {
+            guard let trimmed = value.trimmedNonEmpty else { throw AutomationURLParseError.emptyParameter(key) }
+            items.append(URLQueryItem(name: key, value: trimmed))
+        }
+        if criteria.favoriteOnly { items.append(URLQueryItem(name: "favorite", value: "true")) }
+        var link = URLComponents()
+        link.scheme = "snapai"
+        link.host = "history"
+        link.queryItems = items.isEmpty ? nil : items
+        guard let url = link.url else { throw AutomationURLParseError.malformedURL }
+        return url
+    }
+
     /// Parses a caller-supplied URL string and explains malformed or unsupported input.
     public static func parse(_ rawURL: String) throws -> AutomationURLCommand {
-        guard rawURL.removingPercentEncoding != nil, let url = URL(string: rawURL) else {
+        // Foundation re-escapes existing %HH sequences when the same component contains raw Unicode.
+        let allowed = CharacterSet.urlQueryAllowed.union(CharacterSet(charactersIn: "%#"))
+        guard rawURL.removingPercentEncoding != nil,
+              let encoded = rawURL.addingPercentEncoding(withAllowedCharacters: allowed),
+              let url = URL(string: encoded, encodingInvalidCharacters: false) else {
             throw AutomationURLParseError.malformedURL
         }
         return try parseOrThrow(url)
@@ -297,9 +323,21 @@ public enum AutomationURLCommand: Equatable {
             throw AutomationURLParseError.malformedURL
         }
 
-        let command = commandName(from: components)
-        guard (components.percentEncodedQuery ?? "").removingPercentEncoding != nil,
-              components.percentEncodedPath.removingPercentEncoding != nil else { throw AutomationURLParseError.malformedURL }
+        var parts = try components.percentEncodedPath.split(separator: "/").map { segment -> String in
+            guard let part = segment.removingPercentEncoding?.trimmedNonEmpty else {
+                throw AutomationURLParseError.malformedURL
+            }
+            return part
+        }
+        let command = normalizedCommandName(components.host?.trimmedNonEmpty ?? (parts.isEmpty ? "" : parts.removeFirst()))
+        let path = parts.joined(separator: "/").trimmedNonEmpty
+        func pathValue(labels: Set<String>) -> String? {
+            guard parts.count >= 2, labels.contains(parts[0].automationLookupKey) else { return path }
+            return parts.dropFirst().joined(separator: "/")
+        }
+        guard (components.percentEncodedQuery ?? "").removingPercentEncoding != nil else {
+            throw AutomationURLParseError.malformedURL
+        }
         let queryItems = components.queryItems ?? []
         guard components.user == nil, components.password == nil, components.port == nil,
               components.fragment == nil else { throw AutomationURLParseError.malformedURL }
@@ -321,6 +359,11 @@ public enum AutomationURLCommand: Equatable {
             // Preserve the existing false-wins rule for multiple flag aliases.
             var result: Bool?
             for item in items(names) {
+                // Older links use ?copy= as a flag. An empty assignment must never
+                // turn on a mutating operation such as clear or a settings toggle.
+                if item.value == "", names[0] != "copy" {
+                    throw AutomationURLParseError.emptyParameter(names[0])
+                }
                 guard let parsed = parseBoolValue(item.value) else {
                     throw AutomationURLParseError.invalidBooleanValue(names[0])
                 }
@@ -336,7 +379,6 @@ public enum AutomationURLCommand: Equatable {
             guard let n = Int(raw), n > 0 else { throw AutomationURLParseError.invalidLimit(key) }
             return n
         }
-        let path = pathArgument(in: components)
         let result: Self
         switch command {
         case "", "run", "ask", "translate", "polish", "summarize", "explain":
@@ -359,51 +401,57 @@ public enum AutomationURLCommand: Equatable {
             if command == "prompt", try flag("copy", "export", "markdown") == true {
                 result = .copyEffectiveSystemPrompt
             } else {
-                result = try .openQuickInput(text: value("text", "q", "prompt", preserveSpaces: true),
-                                             actionQuery: value("action", "actionID", "id", "name") ?? path)
+                let text = try value("text", "q", "prompt", preserveSpaces: true)
+                if let text, text.trimmedNonEmpty == nil { throw AutomationURLParseError.emptyParameter("text") }
+                result = try .openQuickInput(text: text, actionQuery: value("action", "actionID", "id", "name") ?? path)
             }
         case "settings", "preferences":
-            let section = try value("section", "tab") ?? pathValue(in: components, labels: ["section", "tab"])
+            let section = try value("section", "tab") ?? pathValue(labels: ["section", "tab"])
             if let section, AutomationSettingsSectionSelection.lookup(section) == nil {
                 throw AutomationURLParseError.invalidSection
             }
             result = .openSettings(section: section)
         case "history":
+            guard parts.count <= 1, path?.contains("/") != true else { throw AutomationURLParseError.unsupportedCommand }
             let pathCommand = path?.automationLookupKey
             let isClearPathCommand = pathCommand.map { ["clear", "deleteall", "reset"].contains($0) } ?? false
             let isExportPathCommand = pathCommand.map { ["copy", "export", "markdown"].contains($0) } ?? false
             let isContextPathCommand = pathCommand.map {
                 ["context", "contextprofile", "profile", "memory", "createcontext", "createcontextprofile"].contains($0)
             } ?? false
+            if pathCommand != nil && !isClearPathCommand && !isExportPathCommand && !isContextPathCommand {
+                throw AutomationURLParseError.unsupportedCommand
+            }
             let clearFlag = try flag("clear", "deleteAll", "reset")
             let exportFlag = try flag("copy", "export", "markdown")
             let contextFlag = try flag("context", "contextProfile", "createContext", "memory")
             let wantsClear = clearFlag ?? isClearPathCommand
-            if wantsClear && ((exportFlag ?? isExportPathCommand) || (contextFlag ?? isContextPathCommand)) {
+            let wantsExport = exportFlag ?? isExportPathCommand
+            let wantsContext = contextFlag ?? isContextPathCommand
+            if [wantsClear, wantsExport, wantsContext].filter({ $0 }).count > 1 {
                 throw AutomationURLParseError.ambiguousOperation
             }
-            let operationKeys = accepted
+            if wantsClear, queryItems.contains(where: { !accepted.contains(normalizedQueryParameterName($0.name)) }) {
+                throw AutomationURLParseError.filteredClear
+            }
             let criteria = try HistoryFilterCriteria(
                 query: value("query", "q", "search", "keyword") ?? "",
                 actionFilter: value("action", "actionName") ?? HistoryFilterCriteria.allActions,
                 modelFilter: value("model") ?? HistoryFilterCriteria.allModels,
                 tagFilter: value("tag", "tags") ?? HistoryFilterCriteria.allTags,
                 favoriteOnly: flag("favorite", "favorites", "starred") == true)
-            if pathCommand != nil && !isClearPathCommand && !isExportPathCommand && !isContextPathCommand {
-                throw AutomationURLParseError.unsupportedCommand
-            }
             if wantsClear {
-                result = queryItems.contains { !operationKeys.contains(normalizedQueryParameterName($0.name)) } ? .openHistory : .clearHistory
-            } else if exportFlag == true || (isExportPathCommand && exportFlag != false) {
+                result = .clearHistory
+            } else if wantsExport {
                 result = .copyHistoryMarkdown(criteria: criteria)
-            } else if contextFlag == true || (isContextPathCommand && contextFlag != false) {
+            } else if wantsContext {
                 let options = try AutomationHistoryContextOptions(
                     name: value("name", "contextName", "profileName", "contextProfileName"),
                     maxEntries: limit("limit", value("limit", "maxEntries", "entries", "entryLimit", preserveSpaces: true)?.trimmingCharacters(in: .whitespaces)),
                     maxFieldCharacters: limit("maxChars", value("maxChars", "maxCharacters", "maxFieldCharacters", "maxFieldChars", "fieldLimit", preserveSpaces: true)?.trimmingCharacters(in: .whitespaces)))
                 result = .createHistoryContext(criteria: criteria, options: options)
             } else {
-                result = .openHistory
+                result = criteria.isDefault ? .openHistory : .searchHistory(criteria)
             }
         case "palette", "command-palette", "command", "commands":
             guard path == nil else { throw AutomationURLParseError.unsupportedCommand }
@@ -420,15 +468,14 @@ public enum AutomationURLCommand: Equatable {
             if path != nil && !isCopyPathCommand { throw AutomationURLParseError.unsupportedCommand }
             result = (copyFlag ?? isCopyPathCommand) ? .copyInstallLogPath : .revealInstallLog
         case "model", "models", "switch-model":
-            let selection = modelPathSelection(in: components)
+            let selection = modelPathSelection(parts)
             guard let model = try value("model", "name") ?? selection.modelQuery else {
                 throw AutomationURLParseError.missingModel
             }
             result = try .switchModel(providerQuery: value("provider", "providerID") ?? selection.providerQuery,
                                       modelQuery: model)
         case "context", "contexts", "context-profile":
-            let pathSegments = pathArgumentSegments(in: components)
-            let firstPathKey = pathSegments.first?.automationLookupKey
+            let firstPathKey = parts.first?.automationLookupKey
             let clearFlag = try flag("clear", "off", "disable")
             let queryProfile = try value("context", "profile", "id", "name")
             let isCopyPathCommand = firstPathKey.map { ["copy", "export", "markdown"].contains($0) } ?? false
@@ -444,7 +491,7 @@ public enum AutomationURLCommand: Equatable {
             } else if copyFlag != false && (effectivePromptFlag ?? isEffectivePromptPathCommand) {
                 result = .copyEffectiveSystemPrompt
             } else if copyFlag ?? isCopyPathCommand {
-                let profile = isCopyPathCommand ? pathSegments.dropFirst().joined(separator: "/").trimmedNonEmpty : path
+                let profile = isCopyPathCommand ? parts.dropFirst().joined(separator: "/").trimmedNonEmpty : path
                 result = .copyContext(profileQuery: queryProfile ?? profile)
             } else if queryProfile == nil, clearFlag != false, let path,
                       ["clear", "off", "disable"].contains(path.automationLookupKey) {
@@ -456,19 +503,23 @@ public enum AutomationURLCommand: Equatable {
             guard path == nil || path?.automationLookupKey == "copy" else { throw AutomationURLParseError.unsupportedCommand }
             result = try flag("copy", "export", "markdown") == false ? .openSettings(section: "general") : .copyEffectiveSystemPrompt
         case "toggle", "toggles", "setting":
-            let parts = pathArgumentSegments(in: components)
-            let name = try value("name", "toggle", "setting", "id") ?? parts.first
-            guard parts.count <= 2, SettingsToggleCommand.resolve(name) != nil else { throw AutomationURLParseError.invalidToggle }
-            result = try .setToggle(commandQuery: name, enabled: flag("enabled", "on", "value", path: parts.dropFirst().first))
+            let explicit = try value("name", "toggle", "setting", "id")
+            guard parts.count <= 2, let toggle = SettingsToggleCommand.resolve(explicit ?? parts.first) else {
+                throw AutomationURLParseError.invalidToggle
+            }
+            if explicit != nil, let first = parts.first, toggle != SettingsToggleCommand.resolve(first) {
+                throw AutomationURLParseError.conflictingParameter("name")
+            }
+            result = try .setToggle(toggle, enabled: flag("enabled", "on", "value", path: parts.dropFirst().first))
         case "routing", "route-preference", "routing-preference":
             let query = try value("preference", "mode", "value")
-                ?? pathValue(in: components, labels: ["preference", "mode", "value", "routing"])
+                ?? pathValue(labels: ["preference", "mode", "value", "routing"])
             let preference = AutomationRoutingPreferenceSelection.resolve(query)
             if query != nil, preference == nil { throw AutomationURLParseError.invalidRoutingPreference }
             result = .setRoutingPreference(preference)
         case "work-mode", "workmode", "workflow-mode", "workflow", "mode":
             let query = try value("mode", "preset", "value", "workMode")
-                ?? pathValue(in: components, labels: ["mode", "preset", "value", "workmode"])
+                ?? pathValue(labels: ["mode", "preset", "value", "workmode"])
             let mode = AutomationWorkModeSelection.resolve(query)
             if query != nil, mode == nil { throw AutomationURLParseError.invalidWorkMode }
             result = .setWorkMode(mode)
@@ -478,7 +529,7 @@ public enum AutomationURLCommand: Equatable {
             result = try .setLoginItem(flag("enabled", "on", "value", path: path))
         case "typewriter", "typewriter-speed", "animation":
             let query = try value("speed", "mode", "value")
-                ?? pathValue(in: components, labels: ["speed", "mode", "value", "typewriter"])
+                ?? pathValue(labels: ["speed", "mode", "value", "typewriter"])
             let speed = AutomationTypewriterSpeedSelection.resolve(query)
             if query != nil, speed == nil { throw AutomationURLParseError.invalidTypewriterSpeed }
             result = .setTypewriterSpeed(speed)
@@ -502,14 +553,7 @@ public enum AutomationURLCommand: Equatable {
         try? parseOrThrow(url)
     }
 
-    public static let examples = ["snapai://translate?text=Hello", "snapai://quick-input", "snapai://settings/actions"]
-
-    private static func commandName(from components: URLComponents) -> String {
-        if let host = components.host, !host.isEmpty {
-            return normalizedCommandName(host)
-        }
-        return firstPathComponent(in: components).map(normalizedCommandName) ?? ""
-    }
+    public static let examples = ["snapai://translate?text=Hello", "snapai://quick-input", "snapai://history?favorite=true"]
 
     private static func permissionDiagnosticsCommand(_ pathCommand: String?, copy: Bool?, summary: Bool?,
                                                      recovery: Bool?) throws -> Self {
@@ -537,31 +581,7 @@ public enum AutomationURLCommand: Equatable {
             .replacingOccurrences(of: " ", with: "-")
     }
 
-    private static func firstPathComponent(in components: URLComponents) -> String? {
-        components.path
-            .split(separator: "/")
-            .map(String.init)
-            .first
-    }
-
-    private static func pathArgument(in components: URLComponents) -> String? {
-        let decodedSegments = pathArgumentSegments(in: components)
-        let decoded = decodedSegments.joined(separator: "/")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        return decoded.isEmpty ? nil : decoded
-    }
-
-    private static func pathValue(in components: URLComponents, labels: Set<String>) -> String? {
-        let segments = pathArgumentSegments(in: components)
-        guard let first = segments.first else { return nil }
-        if segments.count >= 2, labels.contains(first.automationLookupKey) {
-            return segments.dropFirst().joined(separator: "/")
-        }
-        return pathArgument(in: components)
-    }
-
-    private static func modelPathSelection(in components: URLComponents) -> AutomationModelPathSelection {
-        let segments = pathArgumentSegments(in: components)
+    private static func modelPathSelection(_ segments: [String]) -> AutomationModelPathSelection {
         guard !segments.isEmpty else {
             return AutomationModelPathSelection(providerQuery: nil, modelQuery: nil)
         }
@@ -584,24 +604,6 @@ public enum AutomationURLCommand: Equatable {
         return AutomationModelPathSelection(providerQuery: nil, modelQuery: segments[0])
     }
 
-    private static func pathArgumentSegments(in components: URLComponents) -> [String] {
-        let rawSegments = components.percentEncodedPath
-            .split(separator: "/", omittingEmptySubsequences: true)
-            .map(String.init)
-        guard !rawSegments.isEmpty else { return [] }
-        let argumentSegments: ArraySlice<String>
-        if let host = components.host, !host.isEmpty {
-            argumentSegments = rawSegments[...]
-        } else {
-            argumentSegments = rawSegments.dropFirst()
-        }
-        return argumentSegments.compactMap { segment in
-            let decoded = (segment.removingPercentEncoding ?? segment)
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            return decoded.isEmpty ? nil : decoded
-        }
-    }
-
     private static func normalizedQueryParameterName(_ value: String) -> String {
         value
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -610,12 +612,8 @@ public enum AutomationURLCommand: Equatable {
     }
 
     private static func parseBoolValue(_ rawValue: String?) -> Bool? {
-        guard let raw = rawValue?
-            .trimmingCharacters(in: .whitespacesAndNewlines) else {
-            return true
-        }
-        if raw.isEmpty { return true }
-        switch raw.lowercased() {
+        guard let rawValue, !rawValue.isEmpty else { return true }
+        switch rawValue.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
         case "1", "true", "t", "yes", "y", "on", "enable", "enabled", "show", "visible", "start", "startup", "开启", "启用", "是", "真":
             return true
         case "0", "false", "f", "no", "n", "off", "disable", "disabled", "hide", "hidden", "stop", "关闭", "禁用", "否", "假":

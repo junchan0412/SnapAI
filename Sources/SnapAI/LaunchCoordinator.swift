@@ -136,7 +136,7 @@ final class LaunchCoordinator {
         )
     }
 
-    /// 快捷提问、命令面板、历史、双模型对照、权限中心窗口的装配。
+    /// 快捷提问、命令面板与双模型对照窗口的装配。
     private func assemblePanels(host: AppDelegate) {
         host.quickInputModel = QuickInputModel(settings: host.settings)
         host.quickInputModel.actionID = host.settings.enabledActions.first?.id ?? ""
@@ -149,35 +149,12 @@ final class LaunchCoordinator {
                                 retainedImageMimeType: host?.quickInputModel.imageMimeType ?? imageMimeType) ?? false
         }
         host.quickInput = QuickInputController(model: host.quickInputModel)
-        host.commandPalette = CommandPaletteController { [weak host] in
+        host.commandPalette = CommandPaletteController(searchHistory: { [weak host] criteria in
+            host?.windowCoordinator.showHistory(matching: criteria)
+        }) { [weak host] in
             host?.commandPaletteItems() ?? []
         }
-        host.historyWindow = HistoryWindowController(settings: host.settings, resume: { [weak host] session in
-            guard let host, !host.resultVM.isGenerating else { return }
-            host.previousApp = nil
-            host.previousSelectionSnapshot = nil
-            host.previousCaptureMethod = nil
-            host.resultVM.restoreConversation(session)
-            host.panelController.show()
-        }) { [weak host] entry in
-            host?.reopenHistoryEntry(entry)
-        }
         host.compareWindow = ModelCompareWindowController()
-        host.permissionHealth = PermissionHealthController(
-            settings: host.settings,
-            hotKeyFailures: { [weak host] in
-                host?.hotKeyRegistrationFailures ?? []
-            },
-            textCaptureStatus: { [weak host] in
-                host?.currentTextCaptureStatusSummary() ?? "none"
-            },
-            writeBackStatus: { [weak host] in
-                host?.currentWriteBackStatusSummary() ?? "none"
-            },
-            recentAIRequestStatus: { [weak host] in
-                host?.resultVM.requestHealthStatusText ?? "none"
-            }
-        )
     }
 
     private func completeLaunchSmokeIfNeeded() -> Bool {

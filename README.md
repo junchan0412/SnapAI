@@ -2,23 +2,16 @@
 
 SnapAI 是一个 macOS 菜单栏 AI 助手。你可以在支持取词的应用中选中文字,用全局快捷键提问、翻译、润色、总结或解释代码;也可以直接打开快捷提问面板输入文本、粘贴图片或截图。
 
-![SnapAI 2.4 命令面板](docs/screenshots/snapai-commands-light.png)
+![SnapAI 2.5 命令面板](docs/screenshots/snapai-commands-light.png)
 
-## 当前版本 2.4.0
+## 当前版本 2.5.0
 
-- **按范围搜索**。按 ⌘K 后用 ⌘1–4 在全部命令、动作、模型和最近记录之间切换。切换时保留搜索词。
-- **复制提问链接**。展开「动作与快捷键」中的动作，即可复制链接或动作 ID。在本机打开链接可预选动作，正文由你填写。
+- **从命令面板搜索全部历史**。按 ⌘K 输入关键词，回车执行选中的命令，⌘↩ 将关键词带到「历史与会话」。按 ⌘1–4 切换全部、动作、模型和最近记录。
+- **复用筛选**。按 ⌘F 搜索历史，按动作、模型、标签或收藏状态缩小范围。书签菜单可以保存筛选，或复制包含搜索词和条件的链接。
+- **保留未发送的内容**。外部提问链接与当前草稿或附件冲突时，SnapAI 会保留原稿并提示如何继续。
+- **新图标**。一前一后两个对话气泡代表提问与回复。极光、曜石、翡翠、落日四套配色均有浅色和深色版本，可在「通用与隐私」切换。
 
-- **原生 macOS 五栏工作台**：整合「模型与服务」「动作与快捷键」「历史与会话」「通用与隐私」「权限与诊断」，消除分散弹窗与中英混排。
-- **紧凑快捷提问与内联多轮结果面板**：快捷提问条与结果浮窗均支持一键切换模型；结果面板原生支持内联多轮追问、单轮会话分支与双模型并排对照。
-- **多主题浅色/深色应用图标**：内置「极光」「曜石」「翡翠」「落日」4 套浅色/深色重绘图标，支持跟随系统或固定浅色/深色外观，实时同步 Dock 与侧栏。
-- **供应商智能图标与重排**：供应商默认读取网站图标，支持自定义图片与本地图标库复用；供应商与动作卡片支持拖动排序。
-- **Dock 跟随主面板**：打开主窗口时显示 Dock 图标，关闭后静默退回菜单栏与全局快捷键常驻。
-- **取词、截图与本地 OCR**：支持无感辅助功能取词、区域/窗口截图裁剪及中英文离线 OCR（可选发送原图、OCR 文字或图文并发）。
-- **流式排版与用量统计**：流式输出与逐字展示解耦，支持 Markdown 表格、代码高亮与长文布局，统计 Token、TTFT 与估算费用。
-- **单依赖轻量架构**：共享逻辑统一在 `SnapAILogic`，唯一第三方依赖为固定版本 Sparkle 2.9.6（供应链扫描门禁守护）。
-
-见 [2.4.0 发布说明](docs/releases/RELEASE_NOTES_2.4.0.md) 和 [2.3.0 发布说明](docs/releases/RELEASE_NOTES_2.3.0.md)。
+见 [2.5.0 发布说明](docs/releases/RELEASE_NOTES_2.5.0.md) 和 [2.4.0 发布说明](docs/releases/RELEASE_NOTES_2.4.0.md)。
 开发资料从 [文档索引](docs/README.md) 进入；上一轮工程检查见 [项目报告](docs/reports/PROJECT_HEALTH_2026-10-25.md)，后续安排见 [路线图](docs/roadmap/ROADMAP_2026-10-25.md)。历次版本记录见 [归档索引](docs/archive/README.md)。
 
 ![SnapAI 历史记录](docs/screenshots/snapai-history-light.png)
@@ -203,6 +196,7 @@ snapai://quick?action=翻译&text=预填内容
 snapai://settings/ai        # 兼容旧链,打开 AI 模型页
 snapai://settings/provider  # 打开 AI 供应商页
 snapai://history
+snapai://history?q=发布&tag=产品&favorite=true
 snapai://palette
 snapai://health
 snapai://update
@@ -211,6 +205,10 @@ snapai://update
 `run` 省略正文和单次选项时会打开提问面板。传入正文时请对参数值做 URL 编码，尤其是正文里的 &、# 和 %。URL 调用不会自动写回原窗口。
 
 Swift 调用方可用 `try AutomationURLCommand.parse(rawString)` 或 `try AutomationURLCommand.parseOrThrow(url)` 获取具体错误。旧的 `parse(URL)` 仍会对无效链接返回 nil。用 `try AutomationURLCommand.quickInputURL(actionID: id)` 生成不含正文的提问链接。动作 ID 对应本机配置，同名模型请用 `provider` 指明供应商。
+
+用 `try AutomationURLCommand.historySearchURL(matching: criteria)` 生成只读搜索链接。链接中可包含 `q`、`action`、`model`、`tag` 和 `favorite`。分享前请检查搜索词和标签中是否有敏感内容。普通 `snapai://history` 保留当前打开的历史筛选。
+
+`history/export`、`history/context` 和 `history/clear` 每次只能执行一项。清空操作不接受筛选条件，并需要在应用中确认。开关请显式填写 `true` 或 `false`，例如 `snapai://toggle/redaction?enabled=true`。
 
 ## 应用内更新
 
