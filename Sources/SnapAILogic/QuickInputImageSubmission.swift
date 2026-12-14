@@ -84,6 +84,12 @@ package struct QuickInputImageInput {
         return true
     }
 
+    package func canSubmit(prompt: String) -> Bool {
+        guard imageData != nil else { return prompt.contains { !$0.isWhitespace } }
+        if case .ready = recognition { return true }
+        return mode == .image
+    }
+
     package func submission(prompt: String) -> QuickInputSubmission? {
         let prompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let imageData else {

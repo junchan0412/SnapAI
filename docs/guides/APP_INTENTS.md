@@ -29,7 +29,7 @@ ls SnapAI.app/Contents/Resources/Metadata.appintents   # version.json + extract.
    /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f /Applications/SnapAI.app
    ```
 3. **打开「快捷指令」→ 新建快捷指令 → 搜索动作**。可搜「SnapAI」,或直接搜动作名:
-   - `用 SnapAI 处理文本` —— 参数「文本」**留空即读剪贴板**,「动作」留空用第一个启用动作;
+   - `用 SnapAI 处理文本` —— 参数「文本」**省略时读剪贴板**,「动作」留空用第一个启用动作;
    - `打开 SnapAI 快捷提问` —— 可预填文本;
    - `切换 SnapAI 模型` —— 按供应商 + 模型名。
    也可以用顶部的「App 快捷指令」(AppShortcutsProvider 提供的即时短语)。
@@ -64,13 +64,15 @@ ls SnapAI.app/Contents/Resources/Metadata.appintents   # version.json + extract.
 
 | `error.code` | 含义 / 处理 |
 | --- | --- |
-| `empty_input` | 文本和剪贴板都为空，传入文本后重试 |
+| `empty_input` | 显式文本为空白，或省略文本时剪贴板没有可用文字 |
 | `app_unavailable` | 应用尚未就绪，稍后重试 |
-| `action_unavailable` | 没有启用的动作，或指定动作不存在；检查名称 |
+| `action_unavailable` | 请启用对应动作。同名时在动作编辑器复制 ID |
 | `privacy_cancelled` | 用户取消了发送前确认，未发出请求 |
 | `cancelled` | 运行任务已取消，不返回部分正文作为成功 |
+| `invalid_timeout` | 等待秒数必须是 1 至 600 的整数 |
 | `timed_out` | 等待超时，可增加等待秒数或更换模型 |
 | `request_failed` | 路由不可用、HTTP / SSE 错误或响应不完整，查看安全处理后的 message |
+| `model_unavailable` | 请检查启用状态。同名模型需要指定供应商 |
 | `empty_response` | 生成结束但没有正文 |
 
 正文模式的错误还提供 NSError domain `com.snapai.automation` 和 `userInfo["code"]`。
@@ -107,5 +109,6 @@ Shortcuts 使用与结果面板相同的脱敏、发送前预览、高风险确�
   运行 `scripts/run-app-runtime-tests.sh`；测试不调用真实供应商。
 - 覆盖范围:目前 3 条核心路径。其余 URL 命令继续用 `snapai://` 深链,例如
   `open location "snapai://run?action=总结"`。URL 深链继续打开结果面板；需要组合返回值时使用 Intent。
+- URL 命令会在执行前校验命令、参数名、布尔值和枚举值。拼错参数或命令会弹出原因与可用写法，不会静默换成另一个动作。可复制示例见 README 的 `snapai://` 一节。
 - release 包的元数据提取、覆盖安装后发现动作、真实 Shortcuts 串联仍需单独验收；
   fixture 通过不代表已经完成系统索引和授权链路的实机验收。

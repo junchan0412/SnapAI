@@ -380,9 +380,9 @@ public struct HistoryFilterCriteria: Codable, Equatable {
             .sorted(by: facetValuePrecedes)
     }
 
-    package static func rankedFacetCounts(_ values: [String]) -> [(value: String, count: Int)] {
+    package static func rankedFacetCounts(_ values: [String], fallback: String? = nil) -> [(value: String, count: Int)] {
         values
-            .compactMap(normalizedFacetValue)
+            .compactMap { normalizedFacetValue($0) ?? fallback }
             .reduce(into: [String: Int]()) { counts, value in
                 counts[value, default: 0] += 1
             }

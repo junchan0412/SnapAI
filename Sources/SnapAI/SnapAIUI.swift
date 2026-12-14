@@ -318,10 +318,10 @@ struct SnapAIPrimaryButtonStyle: ButtonStyle {
             .font(.system(size: compact ? 12 : 12.5, weight: .semibold))
             .padding(.horizontal, compact ? 10 : 12)
             .padding(.vertical, compact ? 5.5 : 6.5)
-            .foregroundStyle(.white)
+            .foregroundStyle(isEnabled ? Color.white : Color.secondary)
             .background {
                 RoundedRectangle(cornerRadius: SnapAIUI.controlRadius, style: .continuous)
-                    .fill(tint.opacity(isEnabled ? (configuration.isPressed ? 0.82 : 1) : 0.38))
+                    .fill(isEnabled ? tint.opacity(configuration.isPressed ? 0.82 : 1) : Color.secondary.opacity(0.12))
             }
             .contentShape(Rectangle())
             .overlay {

@@ -6,6 +6,8 @@ enum SnapAIIntentError: LocalizedError, CustomNSError {
     case emptyInput(String)
     case appUnavailable(String)
     case actionUnavailable
+    case invalidTimeout
+    case modelUnavailable
     case privacyCancelled
     case cancelled
     case timedOut
@@ -17,6 +19,8 @@ enum SnapAIIntentError: LocalizedError, CustomNSError {
         case .emptyInput: return "empty_input"
         case .appUnavailable: return "app_unavailable"
         case .actionUnavailable: return "action_unavailable"
+        case .invalidTimeout: return "invalid_timeout"
+        case .modelUnavailable: return "model_unavailable"
         case .privacyCancelled: return "privacy_cancelled"
         case .cancelled: return "cancelled"
         case .timedOut: return "timed_out"
@@ -28,7 +32,9 @@ enum SnapAIIntentError: LocalizedError, CustomNSError {
     var message: String {
         switch self {
         case .emptyInput(let message), .appUnavailable(let message): return message
-        case .actionUnavailable: return "未找到启用的动作，请检查动作名称或设置。"
+        case .actionUnavailable: return "请在「动作与快捷键」中启用该动作。名称重复时请指定动作 ID。"
+        case .invalidTimeout: return "等待秒数应为 1 至 600 的整数，例如 120。"
+        case .modelUnavailable: return "请检查供应商和模型名称，确保两者已启用。同名模型请指定供应商或其 ID。"
         case .privacyCancelled: return "已取消发送前的隐私确认，未向 AI 发送内容。"
         case .cancelled: return "已取消 SnapAI 处理。"
         case .timedOut: return "SnapAI 处理超时，请重试或增加等待时间。"
@@ -44,6 +50,8 @@ enum SnapAIIntentError: LocalizedError, CustomNSError {
         case .emptyInput: return 1
         case .appUnavailable: return 2
         case .actionUnavailable: return 3
+        case .invalidTimeout: return 10
+        case .modelUnavailable: return 9
         case .privacyCancelled: return 4
         case .cancelled: return 5
         case .timedOut: return 6
@@ -107,6 +115,10 @@ final class AutomationActionExecution {
              timeout: TimeInterval = 120,
              prepareSubmission: (String, AIAction) -> PrivacyPreparedSubmission?) async throws -> String {
         try Task.checkCancellation()
+        guard timeout.isFinite, timeout > 0, timeout <= 600 else { throw SnapAIIntentError.invalidTimeout }
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw SnapAIIntentError.emptyInput("请传入有效文本。")
+        }
         guard let prepared = prepareSubmission(text, action) else {
             try Task.checkCancellation()
             throw SnapAIIntentError.privacyCancelled

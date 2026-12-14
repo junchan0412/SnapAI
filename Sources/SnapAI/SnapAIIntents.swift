@@ -18,7 +18,7 @@ struct SnapAIRunActionIntent: AppIntent {
     static var description = IntentDescription("用指定的 SnapAI 动作处理文本并等待 AI 正文，可供下一步使用。默认读取剪贴板。")
     static var openAppWhenRun: Bool = true
 
-    @Parameter(title: "文本", description: "留空则读取剪贴板。")
+    @Parameter(title: "文本", description: "省略时读取剪贴板，纯空白文本会报错。")
     var text: String?
 
     @Parameter(title: "动作", description: "留空则使用第一个启用的动作。")
@@ -29,6 +29,13 @@ struct SnapAIRunActionIntent: AppIntent {
 
     @Parameter(title: "等待秒数", description: "隐私确认后等待生成完成的最长时间，范围 1–600 秒。", default: 120)
     var timeoutSeconds: Int
+
+    static func resolveText(_ text: String?, clipboard: () -> String?) throws -> String {
+        guard let source = text ?? clipboard(), !source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw SnapAIIntentError.emptyInput("请传入有效文本，或省略文本参数并先复制内容。")
+        }
+        return source
+    }
 
     static var parameterSummary: some ParameterSummary {
         Summary("用\(\.$action)处理\(\.$text)") {
@@ -41,23 +48,15 @@ struct SnapAIRunActionIntent: AppIntent {
     func perform() async throws -> some IntentResult & ReturnsValue<String> {
         do {
             try Task.checkCancellation()
-            let input = (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            let resolved: String
-            if !input.isEmpty {
-                resolved = input
-            } else if let clip = NSPasteboard.general.string(forType: .string)?
-                .trimmingCharacters(in: .whitespacesAndNewlines), !clip.isEmpty {
-                resolved = clip
-            } else {
-                throw SnapAIIntentError.emptyInput("剪贴板为空,请传入文本。")
-            }
+            guard (1...600).contains(timeoutSeconds) else { throw SnapAIIntentError.invalidTimeout }
+            let resolved = try Self.resolveText(text) { NSPasteboard.general.string(forType: .string) }
             guard let delegate = NSApp.delegate as? AppDelegate else {
                 throw SnapAIIntentError.appUnavailable("SnapAI 未在运行。")
             }
             let output = try await delegate.runAutomationAction(
                 actionQuery: action?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
                 text: resolved,
-                timeout: TimeInterval(min(600, max(1, timeoutSeconds)))
+                timeout: TimeInterval(timeoutSeconds)
             )
             return .result(value: outputFormat == .json ? try AutomationActionResult(text: output).json() : output)
         } catch {
@@ -77,20 +76,17 @@ struct SnapAIOpenQuickInputIntent: AppIntent {
     @Parameter(title: "预填文本")
     var text: String?
 
+    @MainActor
     func perform() async throws -> some IntentResult {
-        let appDelegate = await MainActor.run { NSApp.delegate as? AppDelegate }
-        guard let delegate = appDelegate else {
+        guard let delegate = NSApp.delegate as? AppDelegate else {
             throw SnapAIIntentError.appUnavailable("SnapAI 未在运行。")
         }
-        let prefill = text?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
-        await MainActor.run {
-            delegate.runAutomationCommand(.openQuickInput(text: prefill))
-        }
+        try delegate.runAutomationCommand(.openQuickInput(text: text))
         return .result()
     }
 }
 
-/// 切换模型(供应商/模型均支持模糊匹配,复用命令面板同一套匹配)。
+/// 切换模型(只匹配已启用的供应商和模型)。
 struct SnapAISwitchModelIntent: AppIntent {
     static var title: LocalizedStringResource = "切换 SnapAI 模型"
     static var description = IntentDescription("切换 SnapAI 当前使用的供应商与模型。")
@@ -99,20 +95,17 @@ struct SnapAISwitchModelIntent: AppIntent {
     @Parameter(title: "供应商", description: "留空则只按模型名匹配。")
     var provider: String?
 
-    @Parameter(title: "模型")
+    @Parameter(title: "模型", description: "填写已启用的模型名，例如 gpt-4o。")
     var model: String?
 
+    @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> {
-        let appDelegate = await MainActor.run { NSApp.delegate as? AppDelegate }
-        guard let delegate = appDelegate else {
+        guard let delegate = NSApp.delegate as? AppDelegate else {
             throw SnapAIIntentError.appUnavailable("SnapAI 未在运行。")
         }
         let providerQuery = provider?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
         let modelQuery = model?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
-        let outcome = await MainActor.run {
-            delegate.switchModelFromAutomation(providerQuery: providerQuery,
-                                               modelQuery: modelQuery)
-        }
+        let outcome = try delegate.switchModelFromAutomation(providerQuery: providerQuery, modelQuery: modelQuery)
         return .result(value: outcome)
     }
 }

@@ -402,7 +402,7 @@ struct ActionSettingsSection: View {
             }
 
             SnapAIFormDivider(inset: 0)
-            deleteActionRow(action)
+            actionFooter(action)
         }
         .font(SnapAIUI.Typography.bodyText)
     }
@@ -524,8 +524,19 @@ struct ActionSettingsSection: View {
         }
     }
 
-    private func deleteActionRow(_ action: AIAction) -> some View {
-        HStack {
+    private func actionFooter(_ action: AIAction) -> some View {
+        HStack(spacing: 12) {
+            Button("复制提问链接", systemImage: "link") {
+                do {
+                    let url = try AutomationURLCommand.quickInputURL(actionID: action.id)
+                    copyAutomationValue(url.absoluteString, label: "提问链接")
+                } catch { flashNotice(error.localizedDescription, isError: true) }
+            }
+            .disabled(!action.isEnabled)
+            .help(action.isEnabled ? "打开快捷提问并选中此动作，不包含正文" : "请先启用此动作")
+            Button("复制动作 ID", systemImage: "number") {
+                copyAutomationValue(action.id, label: "动作 ID")
+            }
             Spacer()
             Button(role: .destructive) {
                 pendingDeleteAction = action
@@ -537,6 +548,13 @@ struct ActionSettingsSection: View {
             .buttonStyle(.plain)
             .disabled(settings.actions.count <= 1)
         }
+    }
+
+    private func copyAutomationValue(_ value: String, label: String) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        let copied = pasteboard.setString(value, forType: .string)
+        flashNotice(copied ? "已复制\(label)" : "无法写入剪贴板，请重试。", isError: !copied)
     }
 
     private func deleteAction(_ id: String) {

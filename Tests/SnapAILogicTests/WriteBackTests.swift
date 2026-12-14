@@ -1369,9 +1369,7 @@ func testTextCaptureValidatesAXCoreFoundationTypes() {
 }
 
 func testAutomationWriteBackPolicyRequiresCapturedSelection() {
-  let urlReplace = AutomationWriteBackPolicy.urlRun(
-    options: AutomationRunOptions(replaceByDefault: true)
-  )
+  let urlReplace = AutomationWriteBackPolicy.url
   expect(
     !urlReplace.autoReplaceEnabled,
     "URL automation never enables automatic write-back without a trusted selection context")

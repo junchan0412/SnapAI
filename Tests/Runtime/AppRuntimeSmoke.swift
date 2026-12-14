@@ -42,6 +42,7 @@ private final class AppRuntimeSmokeDelegate: NSObject, NSApplicationDelegate {
             await testCancellationAndErrors()
             await testUnavailableReplacement()
             await testHistorySaveFailureAndDisabledHistory()
+            testCommandPaletteSelection()
             await testQuickInputSubmissionAcceptance()
             await testPanelPresentationRace()
             await testSavedPanelSizes()
@@ -297,6 +298,30 @@ private final class AppRuntimeSmokeDelegate: NSObject, NSApplicationDelegate {
         if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             check(staleCompletions == 0, "superseded animated dismissal does not call its completion")
         }
+    }
+
+    private func testCommandPaletteSelection() {
+        let model = CommandPaletteModel()
+        var executed = -1
+        let items = (0..<55).map { index in
+            CommandPaletteItem(scope: index == 54 ? .models : .actions, id: "item-\(index)",
+                               title: "item \(index)", subtitle: "", systemImage: "cpu", keywords: "",
+                               perform: { executed = index })
+        }
+        model.replaceItems(items)
+        model.moveSelection(delta: 100)
+        model.selectedItem?.perform()
+        check(executed == 54, "commands beyond the first forty remain reachable")
+        model.query = "54"
+        model.scope = .actions
+        check(model.filteredItems.isEmpty && model.selectedItem == nil, "empty scopes cannot execute a stale command")
+        model.scope = .models
+        check(model.selectedItem?.id == "item-54" && model.selectedIndex == 0, "scope preserves the search term and resets selection")
+        var replacement = items[54]
+        replacement.perform = { executed = 99 }
+        model.replaceItems([replacement])
+        model.selectedItem?.perform()
+        check(executed == 99, "replacing a command with the same ID uses its new handler")
     }
 
     private func testQuickInputSubmissionAcceptance() async {

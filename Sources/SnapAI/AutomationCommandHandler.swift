@@ -14,36 +14,43 @@ extension AppDelegate {
 
     @objc func handleAutomationURL(_ event: NSAppleEventDescriptor,
                                            withReplyEvent replyEvent: NSAppleEventDescriptor) {
-        guard let rawURL = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue,
-              let url = URL(string: rawURL),
-              let command = AutomationURLCommand.parse(url) else {
-            return
+        do {
+            guard let raw = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue else {
+                throw AutomationURLParseError.malformedURL
+            }
+            try runAutomationCommand(AutomationURLCommand.parse(raw))
+        } catch {
+            replyEvent.setParam(NSAppleEventDescriptor(int32: Int32(paramErr)), forKeyword: keyErrorNumber)
+            replyEvent.setParam(NSAppleEventDescriptor(string: error.localizedDescription), forKeyword: keyErrorString)
+            let examples = error is AutomationURLParseError ? "\n\n示例\n" + AutomationURLCommand.examples.joined(separator: "\n") : ""
+            showAutomationAlert(error.localizedDescription + examples)
         }
-        runAutomationCommand(command)
     }
 
-    func runAutomationCommand(_ command: AutomationURLCommand) {
+    func runAutomationCommand(_ command: AutomationURLCommand) throws {
         NSApp.activate(ignoringOtherApps: true)
         switch command {
         case let .run(actionQuery, text, options):
-            let action = actionForAutomation(query: actionQuery) ?? settings.enabledActions.first
-            guard let action else {
-                openSettings()
-                return
+            guard let selected = actionForAutomation(query: actionQuery) else {
+                throw SnapAIIntentError.actionUnavailable
             }
+            let action = try selected.applyingAutomationOptions(options, settings: settings)
             previousApp = nil
             previousSelectionSnapshot = nil
             previousCaptureMethod = nil
             runQuickInput(text: text,
-                          action: action.applyingAutomationOptions(options, settings: settings),
-                          autoReplaceEnabled: AutomationWriteBackPolicy.urlRun(options: options).autoReplaceEnabled)
+                          action: action,
+                          autoReplaceEnabled: AutomationWriteBackPolicy.url.autoReplaceEnabled)
         case let .openQuickInput(text, actionQuery):
+            if let actionQuery = actionQuery?.trimmingCharacters(in: .whitespacesAndNewlines), !actionQuery.isEmpty {
+                guard let action = actionForAutomation(query: actionQuery) else {
+                    throw SnapAIIntentError.actionUnavailable
+                }
+                quickInputModel.actionID = action.id
+            }
             previousApp = currentCaptureTargetApp()
             previousSelectionSnapshot = nil
             previousCaptureMethod = nil
-            if let action = actionForAutomation(query: actionQuery) {
-                quickInputModel.actionID = action.id
-            }
             if let text {
                 quickInputModel.text = text
             }
@@ -53,12 +60,11 @@ extension AppDelegate {
         case .openHistory:
             openHistoryWindow()
         case .clearHistory:
-            clearHistoryFromAutomation()
+            clearHistory()
         case let .copyHistoryMarkdown(criteria):
-            copyHistoryMarkdownFromAutomation(criteria: criteria)
+            copyHistoryMarkdown(criteria: criteria)
         case let .createHistoryContext(criteria, options):
-            createHistoryContextProfileFromAutomation(criteria: criteria,
-                                                      options: options)
+            createHistoryContextProfile(criteria: criteria, options: options)
         case .openCommandPalette:
             openCommandPalette()
         case .openPermissionHealth:
@@ -74,7 +80,7 @@ extension AppDelegate {
         case .copyInstallLogPath:
             copyLatestInstallLogPath()
         case let .switchModel(providerQuery, modelQuery):
-            switchModelFromAutomation(providerQuery: providerQuery, modelQuery: modelQuery)
+            try switchModelFromAutomation(providerQuery: providerQuery, modelQuery: modelQuery)
         case let .switchContext(profileQuery):
             switchContextFromAutomation(profileQuery: profileQuery)
         case let .copyContext(profileQuery):
@@ -86,7 +92,7 @@ extension AppDelegate {
         case .clearContext:
             clearContextFromAutomation()
         case let .setToggle(commandQuery, enabled):
-            setToggleFromAutomation(commandQuery: commandQuery, enabled: enabled)
+            try setToggleFromAutomation(commandQuery: commandQuery, enabled: enabled)
         case let .setRoutingPreference(preference):
             setRoutingPreferenceFromAutomation(preference)
         case let .setWorkMode(mode):
@@ -108,11 +114,7 @@ extension AppDelegate {
         guard submissionPipeline != nil else {
             throw SnapAIIntentError.appUnavailable("SnapAI 尚未完成启动，请稍后重试。")
         }
-        let query = actionQuery?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let selectedAction = query == nil || query?.isEmpty == true
-            ? settings.enabledActions.first
-            : actionForAutomation(query: query)
-        guard let action = selectedAction else {
+        guard let action = actionForAutomation(query: actionQuery) else {
             throw SnapAIIntentError.actionUnavailable
         }
         let execution = AutomationActionExecution(settings: settings)
@@ -122,12 +124,11 @@ extension AppDelegate {
     }
 
     @discardableResult
-    func switchModelFromAutomation(providerQuery: String?, modelQuery: String?) -> String {
+    func switchModelFromAutomation(providerQuery: String?, modelQuery: String?) throws -> String {
         guard let selection = AutomationModelSelection.resolve(providerQuery: providerQuery,
                                                                modelQuery: modelQuery,
                                                                settings: settings) else {
-            showSettings(section: .model)
-            return "未找到匹配的模型,已打开模型设置。"
+            throw SnapAIIntentError.modelUnavailable
         }
         settings.activate(providerID: selection.providerID,
                           model: selection.modelName,
@@ -141,6 +142,9 @@ extension AppDelegate {
         guard let selection = AutomationContextSelection.resolve(profileQuery: profileQuery,
                                                                  settings: settings) else {
             showSettings(section: .general)
+            if profileQuery?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false {
+                showAutomationAlert("请检查上下文包名称，并确认它已启用且有内容。")
+            }
             return
         }
         settings.activeContextProfileID = selection.profileID
@@ -194,23 +198,6 @@ extension AppDelegate {
                                        forType: .string)
     }
 
-    func clearHistoryFromAutomation() {
-        settings.clearHistory()
-        buildMenu()
-        installMainMenu()
-    }
-
-    func copyHistoryMarkdownFromAutomation(criteria: HistoryFilterCriteria) {
-        copyHistoryMarkdown(criteria: criteria)
-    }
-
-    func createHistoryContextProfileFromAutomation(criteria: HistoryFilterCriteria,
-                                                           options: AutomationHistoryContextOptions) {
-        createHistoryContextProfile(criteria: criteria,
-                                    requiresConfirmation: false,
-                                    options: options)
-    }
-
     func copyHistoryMarkdown(criteria: HistoryFilterCriteria) {
         let export = HistoryCollectionExport(entries: filteredHistoryEntries(criteria: criteria),
                                              criteria: criteria)
@@ -219,8 +206,7 @@ extension AppDelegate {
     }
 
     func createHistoryContextProfile(criteria: HistoryFilterCriteria,
-                                             requiresConfirmation: Bool = true,
-                                             options: AutomationHistoryContextOptions = .empty) {
+                                     options: AutomationHistoryContextOptions = .empty) {
         let entries = filteredHistoryEntries(criteria: criteria)
         guard var draft = HistoryContextProfileBuilder.draft(entries: entries,
                                                              criteria: criteria,
@@ -235,20 +221,18 @@ extension AppDelegate {
         }
         let willUpdate = settings.hasContextProfile(named: draft.name)
 
-        if requiresConfirmation {
-            let alert = NSAlert()
-            alert.messageText = willUpdate ? "更新上下文包?" : "创建上下文包?"
-            alert.informativeText = """
-            将 \(draft.includedCount) 条历史写入「\(draft.name)」并设为使用中。
+        let alert = NSAlert()
+        alert.messageText = willUpdate ? "更新上下文包?" : "创建上下文包?"
+        alert.informativeText = """
+        将 \(draft.includedCount) 条历史写入「\(draft.name)」并设为使用中。
 
-            已跳过 \(draft.skippedCount) 条空内容、仅元信息或超出上限的记录。
-            """
-            alert.alertStyle = .informational
-            alert.addButton(withTitle: willUpdate ? "更新并启用" : "创建并启用")
-            alert.addButton(withTitle: "取消")
+        已跳过 \(draft.skippedCount) 条空内容、仅元信息或超出上限的记录。
+        """
+        alert.alertStyle = .informational
+        alert.addButton(withTitle: willUpdate ? "更新并启用" : "创建并启用")
+        alert.addButton(withTitle: "取消")
 
-            guard alert.runModal() == .alertFirstButtonReturn else { return }
-        }
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
         settings.upsertContextProfile(from: draft)
         iCloudSync.shared.scheduleUpload(settings)
         buildMenu()
@@ -262,11 +246,8 @@ extension AppDelegate {
                                       searchStore: HistoryStore.shared.search)
     }
 
-    func setToggleFromAutomation(commandQuery: String?, enabled: Bool?) {
-        guard let command = SettingsToggleCommand.resolve(commandQuery) else {
-            showSettings(section: .general)
-            return
-        }
+    func setToggleFromAutomation(commandQuery: String?, enabled: Bool?) throws {
+        guard let command = SettingsToggleCommand.resolve(commandQuery) else { throw AutomationURLParseError.invalidToggle }
         let target = enabled ?? !command.isEnabled(in: settings)
         command.setEnabled(target, in: settings)
         settings.save()
@@ -323,11 +304,21 @@ extension AppDelegate {
     }
 
     func actionForAutomation(query: String?) -> AIAction? {
-        AutomationActionSelection.resolve(query: query, actions: settings.enabledActions)
+        AutomationActionSelection.resolve(query: query, actions: settings.actions)
     }
 
     func settingsSection(for raw: String?) -> SettingsSection {
         AutomationSettingsSectionSelection.resolve(raw,
                                                    fallback: windowCoordinator.selectedSettingsSection)
+    }
+
+    func showAutomationAlert(_ message: String) {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = "未执行 SnapAI 命令"
+        alert.informativeText = message
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: SnapAIL10n.string("Done"))
+        alert.runModal()
     }
 }

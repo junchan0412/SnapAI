@@ -19,19 +19,19 @@ public enum AppIconStyle: String, Codable, CaseIterable, Identifiable {
 
     package var title: String {
         switch self {
-        case .aurora: return "极光棱镜"
-        case .obsidian: return "曜石钛金"
-        case .emerald: return "翡翠灵境"
-        case .sunset: return "暮光珊瑚"
+        case .aurora: return "极光"
+        case .obsidian: return "曜石"
+        case .emerald: return "翡翠"
+        case .sunset: return "落日"
         }
     }
 
     package var subtitle: String {
         switch self {
-        case .aurora: return "靛蓝电光紫"
-        case .obsidian: return "深空钛金属"
-        case .emerald: return "森野青翡翠"
-        case .sunset: return "琥珀暖珊瑚"
+        case .aurora: return "海蓝与薄荷青"
+        case .obsidian: return "石墨与香槟金"
+        case .emerald: return "松绿与青柠"
+        case .sunset: return "珊瑚与琥珀"
         }
     }
 
@@ -46,10 +46,10 @@ public enum AppIconStyle: String, Codable, CaseIterable, Identifiable {
 
     package var keywords: String {
         switch self {
-        case .aurora: return "icon theme style aurora default blue purple 图标 主题 极光 棱镜 默认 蓝紫"
-        case .obsidian: return "icon theme style obsidian titanium dark black 图标 主题 曜石 钛金 暗黑 极简"
-        case .emerald: return "icon theme style emerald green teal 图标 主题 翡翠 灵境 青绿"
-        case .sunset: return "icon theme style sunset coral orange warm 图标 主题 暮光 珊瑚 琥珀 暖色"
+        case .aurora: return "icon theme style aurora default blue mint 图标 主题 海蓝 薄荷青 默认"
+        case .obsidian: return "icon theme style obsidian graphite brass 图标 主题 石墨 香槟金"
+        case .emerald: return "icon theme style emerald pine green lime 图标 主题 松绿 青柠"
+        case .sunset: return "icon theme style sunset amber coral 图标 主题 琥珀 珊瑚"
         }
     }
 

@@ -2,7 +2,12 @@ import SwiftUI
 import AppKit
 import SnapAILogic
 
+enum CommandScope: String, CaseIterable {
+    case all = "全部", actions = "动作", models = "模型", recent = "最近记录"
+}
+
 struct CommandPaletteItem: Identifiable {
+    var scope: CommandScope = .all
     var id: String
     var title: String
     var subtitle: String
@@ -18,13 +23,6 @@ struct CommandPaletteItem: Identifiable {
         ], maxLength: 1_600)
     }
 
-    func matches(_ query: String) -> Bool {
-        CommandPaletteMatcher.matches(title: title,
-                                      subtitle: subtitle,
-                                      keywords: searchableKeywords,
-                                      query: query)
-    }
-
     static func uniqued(_ items: [CommandPaletteItem]) -> [CommandPaletteItem] {
         let ids = CommandIdentifier.uniqued(items.map(\.id))
         return zip(items, ids).map { item, id in
@@ -36,59 +34,36 @@ struct CommandPaletteItem: Identifiable {
 }
 
 final class CommandPaletteModel: ObservableObject {
-    @Published var query: String = "" {
-        didSet {
-            if query != oldValue {
-                selectedIndex = 0
-                recomputeFilteredItems()
-            }
-        }
+    @Published var query = "" {
+        didSet { if oldValue != query { filter() } }
     }
-    @Published var selectedIndex: Int = 0
+    @Published var scope = CommandScope.all {
+        didSet { if oldValue != scope { filter() } }
+    }
+    @Published private(set) var selectedIndex = 0
     @Published private(set) var filteredItems: [CommandPaletteItem] = []
-
-    private var sourceItems: [CommandPaletteItem] = []
+    private var items: [CommandPaletteItem] = []
 
     func replaceItems(_ items: [CommandPaletteItem]) {
-        sourceItems = items
-        recomputeFilteredItems()
+        self.items = CommandPaletteItem.uniqued(items)
+        filter()
     }
 
-    func filteredItems(from items: [CommandPaletteItem]) -> [CommandPaletteItem] {
-        if items.count == sourceItems.count,
-           zip(items, sourceItems).allSatisfy({ $0.id == $1.id }) {
-            return filteredItems
+    func moveSelection(delta: Int) {
+        let last = max(0, filteredItems.count - 1)
+        selectedIndex += min(last - selectedIndex, max(-selectedIndex, delta))
+    }
+
+    var selectedItem: CommandPaletteItem? {
+        filteredItems.isEmpty ? nil : filteredItems[selectedIndex]
+    }
+
+    private func filter() {
+        selectedIndex = 0
+        let candidates = scope == .all ? items : items.filter { $0.scope == scope }
+        filteredItems = CommandPaletteMatcher.ranked(candidates, query: query) { item in
+            (item.title, item.subtitle, item.searchableKeywords)
         }
-        return Self.rank(items, query: query)
-    }
-
-    func moveSelection(delta: Int, itemCount: Int? = nil) {
-        let count = itemCount ?? filteredItems.count
-        guard count > 0 else {
-            selectedIndex = 0
-            return
-        }
-        selectedIndex = min(max(selectedIndex + delta, 0), count - 1)
-    }
-
-    func selectedItem(from items: [CommandPaletteItem]? = nil) -> CommandPaletteItem? {
-        let filtered = items.map { filteredItems(from: $0) } ?? filteredItems
-        guard !filtered.isEmpty else { return nil }
-        let index = min(max(selectedIndex, 0), filtered.count - 1)
-        return filtered[index]
-    }
-
-    private func recomputeFilteredItems() {
-        filteredItems = Self.rank(sourceItems, query: query)
-        if selectedIndex >= filteredItems.count {
-            selectedIndex = max(0, filteredItems.count - 1)
-        }
-    }
-
-    private static func rank(_ items: [CommandPaletteItem], query: String) -> [CommandPaletteItem] {
-        Array(CommandPaletteMatcher.ranked(items, query: query) { item in
-            (title: item.title, subtitle: item.subtitle, keywords: item.searchableKeywords)
-        }.prefix(40))
     }
 }
 
@@ -99,7 +74,6 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
     private let itemProvider: () -> [CommandPaletteItem]
     private let model = CommandPaletteModel()
     private var escMonitor: Any?
-    private var currentItems: [CommandPaletteItem] = []
 
     init(itemProvider: @escaping () -> [CommandPaletteItem]) {
         self.itemProvider = itemProvider
@@ -107,26 +81,11 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
     }
 
     func show() {
-        let wrapped = CommandPaletteItem.uniqued(itemProvider()).map { item in
-            CommandPaletteItem(
-                id: item.id,
-                title: item.title,
-                subtitle: item.subtitle,
-                systemImage: item.systemImage,
-                keywords: item.keywords,
-                shortcutText: item.shortcutText,
-                perform: { [weak self] in
-                    self?.hide()
-                    item.perform()
-                }
-            )
-        }
-        currentItems = wrapped
         model.query = ""
-        model.selectedIndex = 0
-        model.replaceItems(wrapped)
-        let view = CommandPaletteView(model: model,
-                                      onClose: { [weak self] in self?.hide() })
+        model.scope = .all
+        model.replaceItems(itemProvider())
+        let view = CommandPaletteView(model: model, onClose: { [weak self] in self?.hide() },
+                                      onRun: { [weak self] item in self?.run(item) })
         let panel: FloatingPanel
         if let existing = self.panel, let hostingView {
             panel = existing
@@ -154,9 +113,13 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
         }
     }
 
+    private func run(_ item: CommandPaletteItem) {
+        hide()
+        item.perform()
+    }
+
     func hide() {
         removeEscMonitor()
-        currentItems = []
         model.replaceItems([])
         FloatingPanelPresentation.dismiss(panel)
     }
@@ -172,6 +135,11 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
             if let editor = self.panel?.firstResponder as? NSTextView, editor.hasMarkedText() {
                 return event
             }
+            if event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command,
+               let digit = Int(event.charactersIgnoringModifiers ?? ""), (1...CommandScope.allCases.count).contains(digit) {
+                self.model.scope = CommandScope.allCases[digit - 1]
+                return nil
+            }
             switch event.keyCode {
             case 53: // esc
                 self.hide()
@@ -183,7 +151,7 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
                 self.model.moveSelection(delta: -1)
                 return nil
             case 36, 76: // return / keypad return
-                self.model.selectedItem()?.perform()
+                if let item = self.model.selectedItem { self.run(item) }
                 return nil
             default:
                 break
@@ -213,14 +181,11 @@ struct CommandPaletteView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var model: CommandPaletteModel
     var onClose: () -> Void
-    var openPaletteHint: String? = nil
+    let onRun: (CommandPaletteItem) -> Void
+    @FocusState private var searching: Bool
 
     private var filteredItems: [CommandPaletteItem] { model.filteredItems }
-
-    private var selectedIndex: Int {
-        guard !filteredItems.isEmpty else { return 0 }
-        return min(max(model.selectedIndex, 0), filteredItems.count - 1)
-    }
+    private var selectedIndex: Int { model.selectedIndex }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -230,26 +195,48 @@ struct CommandPaletteView: View {
                     .foregroundStyle(.secondary)
                 TextField("搜索动作、切换模型、历史记录或设置…", text: $model.query)
                     .textFieldStyle(.plain)
+                    .focused($searching)
                     .accessibilityLabel("搜索动作、模型、历史记录或设置")
                     .font(.system(size: 16))
                     .onSubmit {
-                        model.selectedItem()?.perform()
+                        if let item = model.selectedItem { onRun(item) }
                     }
                 if !model.query.isEmpty {
                     Button {
                         model.query = ""
+                        searching = true
                     } label: {
                         Image(systemName: "xmark.circle.fill")
                             .foregroundStyle(.secondary)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("清除搜索")
                 }
-                SnapAIKeycap(text: "Esc")
-                    .onTapGesture { onClose() }
+                Button(action: onClose) { SnapAIKeycap(text: "Esc") }
+                    .buttonStyle(.plain)
                     .accessibilityLabel("关闭命令面板")
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 14)
+
+            HStack {
+                Picker("搜索范围", selection: $model.scope) {
+                    ForEach(CommandScope.allCases, id: \.self) { scope in
+                        Text(scope.rawValue).tag(scope)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .fixedSize()
+                .help("按 ⌘1 至 ⌘4 切换搜索范围")
+                .onChange(of: model.scope) { searching = true }
+                Spacer()
+                Text("\(filteredItems.count) 项")
+                    .font(.callout.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 10)
 
             SnapAIFormDivider(inset: 0)
 
@@ -258,12 +245,16 @@ struct CommandPaletteView: View {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 26, weight: .light))
                         .foregroundStyle(.tertiary)
-                    Text("没有找到匹配命令")
+                    Text(model.query.isEmpty ? "这个范围内暂无可用项目" : "没有找到匹配项")
                         .font(SnapAIUI.Typography.sectionTitle)
-                        .foregroundStyle(.secondary)
-                    Text("试试输入「翻译」「润色」「切换模型」或「清空历史」")
-                        .font(SnapAIUI.Typography.metaText)
-                        .foregroundStyle(.tertiary)
+                    if model.scope != .all {
+                        Button("搜索全部命令") { model.scope = .all }
+                    } else if !model.query.isEmpty {
+                        Button("清除搜索") {
+                            model.query = ""
+                            searching = true
+                        }
+                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -281,6 +272,7 @@ struct CommandPaletteView: View {
                     .onChange(of: selectedIndex) {
                         scrollToSelection(with: proxy)
                     }
+                    .onChange(of: model.scope) { scrollToSelection(with: proxy) }
                     .onChange(of: model.query) {
                         scrollToSelection(with: proxy)
                     }
@@ -289,24 +281,18 @@ struct CommandPaletteView: View {
 
             SnapAIFormDivider(inset: 0)
 
-            HStack(spacing: 14) {
+            HStack(spacing: 6) {
                 HStack(spacing: 4) {
                     SnapAIKeycap(text: "↑↓")
-                    Text("选择")
+                    Text("选择").padding(.trailing, 8)
                 }
                 HStack(spacing: 4) {
                     SnapAIKeycap(text: "↩")
                     Text("执行")
                 }
                 Spacer()
-                if let hint = openPaletteHint, !hint.isEmpty {
-                    Text("唤起快捷键：\(hint)")
-                        .foregroundStyle(.tertiary)
-                } else {
-                    Text("\(filteredItems.count) 项可用")
-                        .foregroundStyle(.tertiary)
-                        .monospacedDigit()
-                }
+                SnapAIKeycap(text: "⌘1–4")
+                Text("切换范围")
             }
             .font(.system(size: 11))
             .foregroundStyle(.secondary)
@@ -319,15 +305,15 @@ struct CommandPaletteView: View {
 
     private func paletteRow(_ item: CommandPaletteItem, isSelected: Bool) -> some View {
         Button {
-            item.perform()
+            onRun(item)
         } label: {
             HStack(spacing: 10) {
                 Image(systemName: item.systemImage)
                     .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(isSelected ? .white : Color.accentColor)
+                    .foregroundStyle(isSelected ? Color.accentColor : .secondary)
                     .frame(width: 26, height: 26)
                     .background(
-                        isSelected ? Color.accentColor : Color.accentColor.opacity(0.11),
+                        isSelected ? Color.accentColor.opacity(0.14) : Color.secondary.opacity(0.08),
                         in: RoundedRectangle(cornerRadius: 6.5, style: .continuous)
                     )
 
@@ -346,6 +332,7 @@ struct CommandPaletteView: View {
 
                 Spacer(minLength: 8)
 
+                if isSelected { Image(systemName: "return").foregroundStyle(.secondary).accessibilityHidden(true) }
                 if let shortcutText = item.shortcutText, !shortcutText.isEmpty {
                     SnapAIKeycap(text: shortcutText)
                 }

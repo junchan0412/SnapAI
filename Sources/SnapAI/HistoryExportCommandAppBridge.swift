@@ -26,12 +26,3 @@ extension HistoryExportCommandCriteria {
                               favoriteOnly: favoriteOnly)
     }
 }
-
-extension HistoryContextCommandCriteria {
-    var historyFilterCriteria: HistoryFilterCriteria {
-        HistoryFilterCriteria(actionFilter: actionFilter ?? HistoryFilterCriteria.allActions,
-                              modelFilter: modelFilter ?? HistoryFilterCriteria.allModels,
-                              tagFilter: tagFilter ?? HistoryFilterCriteria.allTags,
-                              favoriteOnly: favoriteOnly)
-    }
-}

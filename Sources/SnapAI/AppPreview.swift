@@ -223,10 +223,16 @@ final class AppPreviewDelegate: NSObject, NSApplicationDelegate {
         let model = QuickInputModel(settings: settings)
         model.actionID = settings.enabledActions.first?.id ?? ""
         let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains("--long-names") {
+            settings.actions[0].name = "长篇报告与会议纪要摘要"
+            settings.providers[0].models[0].name = "example/long-model-name-for-layout"
+            settings.activeModel = settings.providers[0].models[0].name
+        }
         if let index = arguments.firstIndex(of: "--image-fixture"), arguments.indices.contains(index + 1),
            let image = NSImage(contentsOfFile: arguments[index + 1]),
            let payload = image.snapAIOptimizedData() {
             model.attachImage(payload)
+            model.selectImageMode(.text)
         }
         model.onSubmit = { [weak self] _, _, _, _ in
             guard let self else { return false }
@@ -240,10 +246,11 @@ final class AppPreviewDelegate: NSObject, NSApplicationDelegate {
 
     private func showCommands() {
         commands = CommandPaletteController { [weak self] in
-            [CommandPaletteItem(id: "ask", title: "提问", subtitle: "理解选中的文字，获得简洁回答", systemImage: "text.bubble", keywords: "问答", shortcutText: "⌥ A", perform: { self?.showResult() }),
-             CommandPaletteItem(id: "translate", title: "翻译", subtitle: "中英互译，保留原文语气", systemImage: "character.bubble", keywords: "语言", shortcutText: "⌥ T", perform: { self?.showResult() }),
-             CommandPaletteItem(id: "polish", title: "润色", subtitle: "让表达清晰自然，确认后写回", systemImage: "pencil.line", keywords: "改写", shortcutText: "⌥ P", perform: { self?.showResult() }),
-             CommandPaletteItem(id: "history", title: "历史记录", subtitle: "搜索、收藏与继续之前的工作", systemImage: "clock.arrow.circlepath", keywords: "记录", perform: { self?.showHistory() }),
+            [CommandPaletteItem(scope: .actions, id: "ask", title: "提问", subtitle: "理解选中的文字，获得简洁回答", systemImage: "text.bubble", keywords: "问答", shortcutText: "⌥ A", perform: { self?.showResult() }),
+             CommandPaletteItem(scope: .actions, id: "translate", title: "翻译", subtitle: "中英互译，保留原文语气", systemImage: "character.bubble", keywords: "语言", shortcutText: "⌥ T", perform: { self?.showResult() }),
+             CommandPaletteItem(scope: .actions, id: "polish", title: "润色", subtitle: "让表达清晰自然，确认后写回", systemImage: "pencil.line", keywords: "改写", shortcutText: "⌥ P", perform: { self?.showResult() }),
+             CommandPaletteItem(scope: .models, id: "model", title: "切换到 gpt-4.1", subtitle: "OpenAI", systemImage: "cpu", keywords: "模型", perform: { self?.windows?.showSettings(section: .model) }),
+             CommandPaletteItem(scope: .recent, id: "history", title: "如何让团队协作更高效？", subtitle: "提问 · gpt-4.1", systemImage: "clock.arrow.circlepath", keywords: "记录", perform: { self?.showHistory() }),
              CommandPaletteItem(id: "settings", title: "AI 模型设置", subtitle: "管理供应商、模型和路由策略", systemImage: "cpu", keywords: "设置", perform: { self?.windows?.openSettings() })]
         }
         commands?.show()

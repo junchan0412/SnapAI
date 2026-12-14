@@ -55,6 +55,18 @@ func runAutomationActionRuntimeTests() async -> [String] {
         } catch { return AutomationActionResult(error: error) }
     }
 
+    for invalid in [0.0, -1, 601, .nan, .infinity] {
+        let rejected = await execute(timeout: invalid)
+        check(rejected.error?.code == "invalid_timeout", "invalid timeouts fail before starting a request")
+    }
+    let blank = await execute(text: "  \n")
+    check(blank.error?.code == "empty_input", "direct automation rejects blank input before sending")
+
+    let modelUnavailable = AutomationActionResult(error: SnapAIIntentError.modelUnavailable)
+    check(modelUnavailable.error?.code == "model_unavailable" &&
+          modelUnavailable.error?.message.contains("供应商和模型名称") == true,
+          "model lookup failures return a specific, actionable Shortcuts error")
+
     let answer = String(repeating: "真正可供下一步使用的正文。", count: 100)
     StreamFixtureProtocol.store.resetPlans([StreamFixturePlan(chunks: [(0.05, content(answer))])])
     let successStart = Date()

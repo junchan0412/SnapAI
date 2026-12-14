@@ -7,28 +7,13 @@ import SwiftUI
 struct QuickPromptEditor: NSViewRepresentable {
     @Binding var text: String
     @Binding var measuredHeight: CGFloat
-    var placeholder: String
     var minHeight: CGFloat = 56
     var maxHeight: CGFloat = 200
     var onSubmit: () -> Void
     @Environment(\.isEnabled) private var isEnabled
 
-    init(text: Binding<String>,
-         measuredHeight: Binding<CGFloat> = .constant(56),
-         placeholder: String,
-         minHeight: CGFloat = 56,
-         maxHeight: CGFloat = 200,
-         onSubmit: @escaping () -> Void) {
-        self._text = text
-        self._measuredHeight = measuredHeight
-        self.placeholder = placeholder
-        self.minHeight = minHeight
-        self.maxHeight = maxHeight
-        self.onSubmit = onSubmit
-    }
-
     func makeNSView(context: Context) -> NSScrollView {
-        let scrollView = NSScrollView()
+        let scrollView = NSScrollView(frame: NSRect(x: 0, y: 0, width: 480, height: minHeight))
         scrollView.drawsBackground = false
         scrollView.borderType = .noBorder
         scrollView.hasVerticalScroller = true
@@ -56,7 +41,7 @@ struct QuickPromptEditor: NSViewRepresentable {
         textView.autoresizingMask = [.width]
         textView.textContainer?.lineBreakMode = .byWordWrapping
         textView.textContainer?.widthTracksTextView = true
-        textView.textContainer?.containerSize = NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude)
+        textView.textContainer?.containerSize = NSSize(width: textView.bounds.width, height: CGFloat.greatestFiniteMagnitude)
         textView.textContainer?.lineFragmentPadding = 4
 
         scrollView.documentView = textView

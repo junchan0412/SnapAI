@@ -13,9 +13,9 @@ extension AppDelegate {
                              userData: String?,
                              error: AutoreleasingUnsafeMutablePointer<NSString?>) {
         let serviceInvocationTarget = currentCaptureTargetApp()
-        let action = actionForAutomation(query: userData) ?? settings.enabledActions.first
+        let action = actionForAutomation(query: userData)
         guard let action else {
-            error.pointee = "SnapAI 还没有可用动作,请先打开设置完成配置。" as NSString
+            error.pointee = "请在 SnapAI 的「动作与快捷键」中启用对应名称的动作。" as NSString
             openSettings()
             return
         }

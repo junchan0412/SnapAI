@@ -568,8 +568,16 @@ func testAutomationActionSelectionNormalizesQueries() {
            "automation action selection normalizes action id slashes")
     expect(AutomationActionSelection.resolve(query: "禁用动作", actions: actions) == nil,
            "automation action selection rejects disabled actions")
-    expect(AutomationActionSelection.resolve(query: nil, actions: actions) == nil,
-           "automation action selection requires a query")
+    expect(AutomationActionSelection.resolve(query: nil, actions: [disabled, review]) == review,
+           "omitting the action uses the first enabled one")
+    expect(AutomationActionSelection.resolve(query: "transalte", actions: actions) == nil,
+           "a typo must not run the default action")
+    var collision = review
+    collision.id = "other"
+    expect(AutomationActionSelection.resolve(query: review.name, actions: [review, collision]) == nil,
+           "ambiguous action names fail closed")
+    expect(AutomationActionSelection.resolve(query: review.id, actions: [collision, review]) == review,
+           "exact ID selects one action")
 }
 
 func testAutomationSettingsSectionSelectionNormalizesQueries() {
@@ -599,19 +607,19 @@ func testAutomationSettingsSectionSelectionNormalizesQueries() {
            "settings section selection falls back for missing sections")
 }
 
-func testAutomationRouterParsesURLsAndSettingsSections() {
-    expect(AutomationRouter.command(from: "snapai://settings/ai") == .openSettings(section: "ai"),
-           "automation router parses raw URL strings into automation commands")
-    expect(AutomationRouter.command(from: "not a url") == nil,
-           "automation router rejects invalid URL strings")
-    expect(AutomationRouter.settingsSection(for: "history_records", fallback: .model) == .history,
-           "automation router resolves settings section aliases")
-    expect(AutomationRouter.settingsSection(for: "ai", fallback: .general) == .model,
-           "automation router keeps legacy ai URLs working on the model page")
-    expect(AutomationRouter.settingsSection(for: "provider", fallback: .general) == .provider,
-           "automation router resolves provider URLs to the provider page")
-    expect(AutomationRouter.settingsSection(for: nil, fallback: .permission) == .permission,
-           "automation router keeps current settings section as fallback")
+func testAutomationLinkParsingAndSettingsSections() {
+    expect((try? AutomationURLCommand.parse("snapai://settings/ai")) == .openSettings(section: "ai"),
+           "parses a settings link directly without a router wrapper")
+    expect((try? AutomationURLCommand.parse("not a url")) == nil,
+           "rejects an invalid URL string")
+    expect(AutomationSettingsSectionSelection.resolve("history_records", fallback: .model) == .history,
+           "resolves settings section aliases")
+    expect(AutomationSettingsSectionSelection.resolve("ai", fallback: .general) == .model,
+           "keeps legacy ai links working on the model page")
+    expect(AutomationSettingsSectionSelection.resolve("provider", fallback: .general) == .provider,
+           "resolves provider links to the provider page")
+    expect(AutomationSettingsSectionSelection.resolve(nil, fallback: .permission) == .permission,
+           "keeps the selected settings section as a fallback")
 }
 
 func testAutomationIntentsCoverCoreShortcutsPaths() {
@@ -634,6 +642,42 @@ func testAutomationIntentsCoverCoreShortcutsPaths() {
 }
 
 func testAutomationURLCommandParsing() {
+    for example in AutomationURLCommand.examples {
+        expect((try? AutomationURLCommand.parse(example)) != nil, "every displayed example parses")
+    }
+    let actionID = "翻译 & 复核/#?+%"
+    let link = try? AutomationURLCommand.quickInputURL(actionID: actionID)
+    expect(link.flatMap { AutomationURLCommand.parse($0) } == .openQuickInput(text: nil, actionQuery: actionID),
+           "generated action links round-trip escaped IDs without carrying text")
+    let invalid: [(String, AutomationURLParseError)] = [
+        ("history/context?clear=true", .ambiguousOperation), ("history/clear?copy=true", .ambiguousOperation),
+        ("toggle/privacy-preview/off?enabled=true", .conflictingParameter("enabled")),
+        ("palette/typo", .unsupportedCommand), ("updates/no", .unsupportedCommand),
+        ("run?text=hidden&provider=", .emptyParameter("provider")),
+        ("history/context?limit", .emptyParameter("limit")),
+        ("dock/-1", .invalidBooleanValue("enabled")), ("run?text=%FF", .malformedURL),
+        ("run?text=%ZZ", .malformedURL), ("run?text=%20", .missingText),
+        ("unknown", .unsupportedCommand), ("settings/nope", .invalidSection),
+        ("run?text=hidden&langauge=en", .unsupportedParameter("langauge")),
+        ("run?text=hidden&clear=true", .unsupportedParameter("clear")),
+        ("run?text=hidden&saveHistory=sometimes", .invalidBooleanValue("saveHistory")),
+        ("run?text=hidden&lang=sv", .invalidTargetLanguage), ("run?history=false", .missingText),
+        ("run?text=hidden&q=other", .conflictingParameter("text")),
+        ("run?text=hidden#fragment", .malformedURL), ("model", .missingModel),
+        ("history/context?limit=-2", .invalidLimit("limit")),
+        ("toggle/fallback/typo", .invalidBooleanValue("enabled")),
+        ("toggle/privacy-preview?value=oops", .invalidBooleanValue("enabled")),
+        ("toggle/nope/on", .invalidToggle), ("dock/bad", .invalidBooleanValue("enabled"))
+    ]
+    for (link, expected) in invalid {
+        do {
+            _ = try AutomationURLCommand.parse("snapai://" + link)
+            expect(false, "unexpectedly accepted \(link)")
+        } catch {
+            expect(error as? AutomationURLParseError == expected && !error.localizedDescription.contains("hidden"),
+                   "typed failure without input for \(link)")
+        }
+    }
     let run = snapAIURL(host: "run", queryItems: [
         URLQueryItem(name: "action", value: "润色"),
         URLQueryItem(name: "provider", value: "DeepSeek"),
@@ -870,8 +914,6 @@ func testAutomationURLCommandParsing() {
            "parses path-only history create-context-profile subcommand with snake_case context options")
     expect(AutomationURLCommand.parse(URL(string: "snapai://history/context?export=true")!) == .copyHistoryMarkdown(),
            "history export flag takes precedence over context path command")
-    expect(AutomationURLCommand.parse(URL(string: "snapai://history/context?clear=true")!) == .clearHistory,
-           "history clear flag takes precedence over context path command")
     expect(AutomationURLCommand.parse(URL(string: "snapai://health")!) == .openPermissionHealth,
            "parses health URL as permission health center")
     expect(AutomationURLCommand.parse(URL(string: "snapai://permission_health")!) == .openPermissionHealth,
@@ -1040,8 +1082,6 @@ func testAutomationURLCommandParsing() {
            "parses toggle path state as enabled value")
     expect(AutomationURLCommand.parse(URL(string: "snapai:///toggle/fallback/off")!) == .setToggle(commandQuery: "fallback", enabled: false),
            "parses path-only toggle path state as disabled value")
-    expect(AutomationURLCommand.parse(URL(string: "snapai://toggle/privacy-preview/off?enabled=true")!) == .setToggle(commandQuery: "privacy-preview", enabled: true),
-           "prefers toggle query enabled value over path state")
     expect(AutomationURLCommand.parse(URL(string: "snapai://toggle/privacy-preview?enabled=启用")!) == .setToggle(commandQuery: "privacy-preview", enabled: true),
            "parses Chinese enabled boolean aliases")
     expect(AutomationURLCommand.parse(URL(string: "snapai://toggle/privacy-preview?enabled")!) == .setToggle(commandQuery: "privacy-preview", enabled: true),
@@ -1066,8 +1106,8 @@ func testAutomationURLCommandParsing() {
            "parses path-only labeled routing preference path value")
     expect(AutomationURLCommand.parse(URL(string: "snapai://routing/preference/quality?preference=balanced")!) == .setRoutingPreference(.balanced),
            "prefers routing query value over labeled path value")
-    expect(AutomationURLCommand.parse(URL(string: "snapai://routing/unknown")!) == .setRoutingPreference(nil),
-           "keeps invalid routing preference as nil for AppDelegate fallback")
+    expect(AutomationURLCommand.parse(URL(string: "snapai://routing/unknown")!) == nil,
+           "rejects invalid routing preference before dispatch")
     expect(AutomationURLCommand.parse(URL(string: "snapai://work-mode?mode=privacy")!) == .setWorkMode(.privacy),
            "parses work mode URL query")
     expect(AutomationURLCommand.parse(URL(string: "snapai://work-mode/quality")!) == .setWorkMode(.quality),
@@ -1080,8 +1120,8 @@ func testAutomationURLCommandParsing() {
            "parses path-only labeled work mode path value")
     expect(AutomationURLCommand.parse(URL(string: "snapai://work-mode/privacy?mode=speed")!) == .setWorkMode(.speed),
            "prefers work mode query value over path value")
-    expect(AutomationURLCommand.parse(URL(string: "snapai://work-mode/unknown")!) == .setWorkMode(nil),
-           "keeps invalid work mode as nil for AppDelegate fallback")
+    expect(AutomationURLCommand.parse(URL(string: "snapai://work-mode/unknown")!) == nil,
+           "rejects invalid work mode before dispatch")
     expect(AutomationURLCommand.parse(URL(string: "snapai://dock?enabled=false")!) == .setDockIcon(false),
            "parses dock icon visibility URL")
     expect(AutomationURLCommand.parse(URL(string: "snapai://dock?enabled=否")!) == .setDockIcon(false),
@@ -1110,8 +1150,8 @@ func testAutomationURLCommandParsing() {
            "parses path-only labeled typewriter speed path value")
     expect(AutomationURLCommand.parse(URL(string: "snapai://typewriter/speed/fast?speed=off")!) == .setTypewriterSpeed(.off),
            "prefers typewriter query speed over labeled path value")
-    expect(AutomationURLCommand.parse(URL(string: "snapai://typewriter/unknown")!) == .setTypewriterSpeed(nil),
-           "keeps invalid typewriter speed as nil for AppDelegate fallback")
+    expect(AutomationURLCommand.parse(URL(string: "snapai://typewriter/unknown")!) == nil,
+           "rejects invalid typewriter speed before dispatch")
     expect(AutomationURLCommand.parse(URL(string: "snapai://command_palette")!) == .openCommandPalette,
            "normalizes underscore command palette command names")
     expect(AutomationURLCommand.parse(URL(string: "snapai:///command%20palette")!) == .openCommandPalette,
@@ -1123,8 +1163,9 @@ func testAutomationURLCommandParsing() {
         URLQueryItem(name: "action", value: "总结"),
         URLQueryItem(name: "text", value: "  \n")
     ])
-    expect(AutomationURLCommand.parse(emptyRun) == .openQuickInput(text: nil, actionQuery: "总结"),
-           "empty run text opens quick input with requested action instead of dispatching an empty request")
+    expect(AutomationURLCommand.parse(emptyRun) == nil, "explicit whitespace is invalid input")
+    expect(AutomationURLCommand.parse(URL(string: "snapai://run?action=总结")!) == .openQuickInput(text: nil, actionQuery: "总结"),
+           "omitting text opens quick input with the requested action")
 
     let blankControls = snapAIURL(host: "run", queryItems: [
         URLQueryItem(name: "action", value: "  "),
@@ -1132,10 +1173,8 @@ func testAutomationURLCommandParsing() {
         URLQueryItem(name: "model", value: " \n "),
         URLQueryItem(name: "text", value: "hello")
     ])
-    expect(AutomationURLCommand.parse(blankControls) == .run(actionQuery: nil,
-                                                             text: "hello",
-                                                             options: .empty),
-           "normalizes blank control parameters without trimming payload text")
+    expect(AutomationURLCommand.parse(blankControls) == nil,
+           "explicit blank overrides do not silently select a default action or model")
 
     expect(AutomationURLCommand.parse(URL(string: "https://example.com")!) == nil,
            "rejects non-SnapAI schemes")
@@ -1163,14 +1202,14 @@ func testAutomationRunOptionsApplyToActionWithoutChangingSettings() {
     var action = AIAction.defaults()[0]
     action.saveHistory = true
 
-    let overridden = action.applyingAutomationOptions(
+    guard let overridden = try? action.applyingAutomationOptions(
         AutomationRunOptions(providerQuery: "DeepSeek",
                              modelQuery: "deepseek-chat",
                              saveHistory: false,
                              targetLanguage: .japanese,
                              replaceByDefault: true),
         settings: settings
-    )
+    ) else { return expect(false, "valid overrides should resolve") }
     expect(overridden.providerID == deepSeek.id, "automation provider option resolves by provider name")
     expect(overridden.modelOverride == "deepseek-chat", "automation model option resolves enabled model")
     expect(overridden.saveHistory == false, "automation saveHistory option overrides action history behavior")
@@ -1186,40 +1225,39 @@ func testAutomationRunOptionsApplyToActionWithoutChangingSettings() {
     expect(settings.activeProviderID == openAI.id && settings.activeModel == "gpt-4o-mini",
            "automation options do not mutate global active model settings")
 
-    let disabledModel = action.applyingAutomationOptions(
+    let disabledModel = try? action.applyingAutomationOptions(
         AutomationRunOptions(providerQuery: "Open AI",
                              modelQuery: "disabled-model",
                              saveHistory: nil),
         settings: settings
     )
-    expect(disabledModel.providerID == openAI.id, "automation can still choose the requested provider")
-    expect(disabledModel.modelOverride == nil, "automation ignores disabled model overrides")
+    expect(disabledModel == nil, "disabled models stop execution")
 
-    let modelOnly = action.applyingAutomationOptions(
+    let modelOnly = try? action.applyingAutomationOptions(
         AutomationRunOptions(providerQuery: nil,
                              modelQuery: "deepseek-chat",
                              saveHistory: nil),
         settings: settings
     )
-    expect(modelOnly.providerID == deepSeek.id && modelOnly.modelOverride == "deepseek-chat",
+    expect(modelOnly?.providerID == deepSeek.id && modelOnly?.modelOverride == "deepseek-chat",
            "automation can infer provider from model when provider is omitted")
 
-    let normalizedLookup = action.applyingAutomationOptions(
+    let normalizedLookup = try? action.applyingAutomationOptions(
         AutomationRunOptions(providerQuery: "openai",
                              modelQuery: "gpt4omini",
                              saveHistory: nil),
         settings: settings
     )
-    expect(normalizedLookup.providerID == openAI.id && normalizedLookup.modelOverride == "gpt-4o-mini",
+    expect(normalizedLookup?.providerID == openAI.id && normalizedLookup?.modelOverride == "gpt-4o-mini",
            "automation options normalize provider and model lookup separators")
 
-    let invalidProvider = action.applyingAutomationOptions(
+    let invalidProvider = try? action.applyingAutomationOptions(
         AutomationRunOptions(providerQuery: "MissingProvider",
                              modelQuery: "deepseek-chat",
                              saveHistory: nil),
         settings: settings
     )
-    expect(invalidProvider.providerID == nil && invalidProvider.modelOverride == nil,
+    expect(invalidProvider == nil,
            "automation does not infer provider from model when an explicit provider query is invalid")
 }
 
@@ -1276,6 +1314,12 @@ func testAutomationModelSelectionResolvesEnabledModelsOnly() {
                                             modelQuery: nil,
                                             settings: settings) == nil,
            "model selection requires a model query")
+    deepSeek.models.append(AIModelEntry(name: "gpt-4o-mini"))
+    settings.providers = [openAI, deepSeek]
+    expect(AutomationModelSelection.resolve(providerQuery: nil, modelQuery: "gpt-4o-mini", settings: settings) == nil,
+           "ambiguous model names cannot silently select a different provider")
+    expect(AutomationModelSelection.resolve(providerQuery: deepSeek.id, modelQuery: "gpt-4o-mini", settings: settings)?.providerID == deepSeek.id,
+           "explicit provider IDs disambiguate identical model names")
 }
 
 func testAutomationContextSelectionRequiresEnabledNonEmptyProfile() {

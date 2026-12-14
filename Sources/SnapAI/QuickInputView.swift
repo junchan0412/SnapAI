@@ -11,21 +11,15 @@ struct QuickInputView: View {
     @State private var editorHeight: CGFloat = 56
     @State private var showOCRPreview = false
 
-    init(model: QuickInputModel, onClose: @escaping () -> Void, onCapture: @escaping (ScreenCaptureMode) -> Void) {
+    let onHeightChange: (CGFloat) -> Void
+
+    init(model: QuickInputModel, onClose: @escaping () -> Void, onCapture: @escaping (ScreenCaptureMode) -> Void,
+         onHeightChange: @escaping (CGFloat) -> Void) {
         self.model = model
         self.settings = model.settings
         self.onClose = onClose
         self.onCapture = onCapture
-    }
-
-    private var currentAction: AIAction? {
-        settings.enabledActions.first(where: { $0.id == model.actionID })
-            ?? settings.enabledActions.first
-    }
-
-    private var canSubmit: Bool {
-        currentAction != nil && !model.isCapturing && !model.isCropping && !model.didJustSend
-            && model.canSubmitContent
+        self.onHeightChange = onHeightChange
     }
 
     var body: some View {
@@ -38,8 +32,8 @@ struct QuickInputView: View {
                     .padding(.bottom, 10)
             }
 
-            if let notice = model.imageNotice, notice.isWarning {
-                Label(notice.message, systemImage: notice.systemImage)
+            if let warning = model.imageWarning {
+                Label(warning, systemImage: "exclamationmark.triangle")
                     .font(SnapAIUI.Typography.metaText)
                     .foregroundStyle(SnapAIUI.StatusColor.warning)
                     .padding(.horizontal, 16)
@@ -47,7 +41,14 @@ struct QuickInputView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            if currentAction == nil {
+            if let status = model.transientStatus, !model.didJustSend {
+                Text(status)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 8)
+            }
+            if model.currentAction == nil {
                 Label("请先在设置中启用至少一个动作。", systemImage: "info.circle")
                     .font(SnapAIUI.Typography.metaText)
                     .foregroundStyle(.secondary)
@@ -59,6 +60,10 @@ struct QuickInputView: View {
             bottomControlBar
         }
         .frame(minWidth: 500, idealWidth: 560)
+        .fixedSize(horizontal: false, vertical: true)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeightChange($0) }
+        .onChange(of: model.imagePreview) { showOCRPreview = false }
+        .frame(maxHeight: .infinity, alignment: .top)
         .snapAIFloatingPanelSurface()
         .sheet(isPresented: $model.isCropping) {
             if let preview = model.imagePreview {
@@ -76,24 +81,21 @@ struct QuickInputView: View {
             ? SnapAIL10n.string("Ask a question, or paste text…")
             : SnapAIL10n.string("What would you like to know about this image?")
         return HStack(alignment: .top, spacing: 8) {
-            ZStack(alignment: .topLeading) {
+            ZStack(alignment: .leading) {
                 QuickPromptEditor(
                     text: $model.text,
                     measuredHeight: $editorHeight,
-                    placeholder: "",
-                    minHeight: 56,
-                    maxHeight: 200,
-                    onSubmit: { if canSubmit { model.submit() } }
+                    onSubmit: { if model.canSubmit { model.submit() } }
                 )
                 .frame(height: editorHeight)
 
                 if model.text.isEmpty {
                     Text(placeholderText)
                         .font(.system(size: 15))
-                        .foregroundStyle(.secondary.opacity(0.8))
+                        .foregroundStyle(.secondary)
                         .padding(.leading, 4)
-                        .padding(.top, 4)
                         .allowsHitTesting(false)
+                        .accessibilityHidden(true)
                 }
             }
 
@@ -132,7 +134,7 @@ struct QuickInputView: View {
                     Text(model.imageSubmissionDescription)
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 Spacer(minLength: 4)
@@ -177,7 +179,7 @@ struct QuickInputView: View {
         switch model.imageInput.recognition {
         case .notStarted:
             HStack(spacing: 6) {
-                Text("已附加截图")
+                Text("已添加图片")
                     .font(.system(size: 12, weight: .medium))
                 Button("识别图中文字", action: model.recognizeImageText)
                     .buttonStyle(.link)
@@ -194,38 +196,29 @@ struct QuickInputView: View {
             HStack(spacing: 6) {
                 Label("已识别 \(text.count) 字", systemImage: "text.viewfinder")
                     .font(.system(size: 11.5, weight: .medium))
-                if model.imageInput.mode.requiresRecognition {
-                    Button(showOCRPreview ? "收起文字" : "查看文字") {
-                        showOCRPreview.toggle()
-                    }
+                Button(showOCRPreview ? "收起" : "查看文字") { showOCRPreview.toggle() }
                     .buttonStyle(.link)
-                    .font(.system(size: 11))
-                }
             }
         case .unavailable, .failed:
-            HStack(spacing: 6) {
-                Label(model.imageInput.recognition.failureMessage ?? "未能识别文字",
-                      systemImage: "exclamationmark.triangle")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(SnapAIUI.StatusColor.warning)
-                    .lineLimit(1)
-                Button("重试", action: model.recognizeImageText)
-                    .buttonStyle(.link)
-                    .font(.system(size: 11))
-                if model.imageInput.mode != .image {
-                    Button("改发原图") { model.selectImageMode(.image) }
-                        .buttonStyle(.link)
-                        .font(.system(size: 11))
-                }
-            }
+            Button("重新识别文字", action: model.recognizeImageText)
+                .buttonStyle(.link)
         }
     }
 
     @ViewBuilder
     private var ocrDetailRow: some View {
-        if case .ready(let text) = model.imageInput.recognition,
-           model.imageInput.mode.requiresRecognition,
-           showOCRPreview {
+        if let failure = model.imageInput.recognition.failureMessage {
+            HStack {
+                Label(failure, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(SnapAIUI.StatusColor.warning)
+                    .fixedSize(horizontal: false, vertical: true)
+                if model.imageInput.mode.requiresRecognition {
+                    Button("改发原图") { model.selectImageMode(.image) }
+                }
+            }
+            .font(.callout)
+        }
+        if case .ready(let text) = model.imageInput.recognition, showOCRPreview {
             ScrollView {
                 Text(text)
                     .font(SnapAIUI.Typography.metaText)
@@ -233,9 +226,9 @@ struct QuickInputView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(8)
             }
-            .frame(maxHeight: 76)
+            .frame(height: 76)
             .snapAIGlassField(radius: 6)
-            .accessibilityLabel("本次将发送的 OCR 文字")
+            .accessibilityLabel("本机识别的文字")
         }
     }
 
@@ -255,18 +248,14 @@ struct QuickInputView: View {
 
             Spacer(minLength: 8)
 
-            if let status = model.transientStatus {
-                Text(status)
-                    .font(SnapAIUI.Typography.metaText)
-                    .foregroundStyle(SnapAIUI.StatusColor.success)
-                    .lineLimit(1)
-            } else {
+            ViewThatFits(in: .horizontal) {
                 HStack(spacing: 4) {
                     SnapAIKeycap(text: "⇧↩")
                     Text("换行")
                         .font(.system(size: 11))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.secondary)
                 }
+                Color.clear.frame(width: 0, height: 0)
             }
 
             Button { model.submit() } label: {
@@ -277,7 +266,8 @@ struct QuickInputView: View {
                 }
             }
             .buttonStyle(SnapAIPrimaryButtonStyle(compact: true))
-            .disabled(!canSubmit)
+            .fixedSize()
+            .disabled(!model.canSubmit)
             .help(SnapAIL10n.string("Send Prompt (Return)"))
             .accessibilityLabel(model.didJustSend ? SnapAIL10n.string("Sent") : SnapAIL10n.string("Send Prompt (Return)"))
         }
@@ -292,7 +282,7 @@ struct QuickInputView: View {
                 Button {
                     model.actionID = action.id
                 } label: {
-                    if action.id == currentAction?.id {
+                    if action.id == model.currentAction?.id {
                         Label(action.name, systemImage: "checkmark")
                     } else {
                         Label(action.name, systemImage: action.icon.isEmpty ? "wand.and.stars" : action.icon)
@@ -301,21 +291,21 @@ struct QuickInputView: View {
             }
         } label: {
             HStack(spacing: 5) {
-                Image(systemName: currentAction?.icon.isEmpty == false ? currentAction!.icon : "sparkles")
+                Image(systemName: model.currentAction.flatMap { $0.icon.isEmpty ? nil : $0.icon } ?? "sparkles")
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(Color.accentColor)
-                Text(currentAction?.name ?? "动作")
+                Text(model.currentAction?.name ?? "动作")
                     .lineLimit(1)
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 8.5, weight: .bold))
-                    .foregroundStyle(.secondary)
+                    .truncationMode(.middle)
+                    .frame(maxWidth: 84, alignment: .leading)
             }
         }
-        .buttonStyle(SnapAIChipButtonStyle(active: true))
-        .fixedSize()
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.visible)
+        .frame(maxWidth: 116)
         .disabled(settings.enabledActions.isEmpty)
-        .help("切换提问动作")
-        .accessibilityLabel("当前动作：\(currentAction?.name ?? "未选择")")
+        .help(model.currentAction?.name ?? "切换提问动作")
+        .accessibilityLabel("当前动作：\(model.currentAction?.name ?? "未选择")")
     }
 
     private var modelMenu: some View {
@@ -348,15 +338,13 @@ struct QuickInputView: View {
                 Text(title)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                    .frame(maxWidth: 120, alignment: .leading)
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 8.5, weight: .bold))
-                    .foregroundStyle(.tertiary)
+                    .frame(maxWidth: 108, alignment: .leading)
             }
         }
-        .buttonStyle(SnapAIChipButtonStyle())
-        .fixedSize()
-        .help("快速切换当前 AI 模型")
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.visible)
+        .frame(maxWidth: 152)
+        .help(settings.modelSelectionTitle)
         .accessibilityLabel("当前模型：\(title)")
     }
 

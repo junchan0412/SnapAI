@@ -26,7 +26,10 @@ public enum CommandPaletteMatcher {
                              subtitle: String,
                              keywords: String,
                              query: String) -> Int? {
-        let terms = normalizedTerms(query)
+        score(title: title, subtitle: subtitle, keywords: keywords, terms: normalizedTerms(query))
+    }
+
+    private static func score(title: String, subtitle: String, keywords: String, terms: [String]) -> Int? {
         guard !terms.isEmpty else { return 0 }
 
         let title = title.lowercased()
@@ -40,7 +43,7 @@ public enum CommandPaletteMatcher {
 
         var total = 0
         for term in terms {
-            let compactTerm = compactSearchText(term)
+            let compactTerm = term
             guard searchable.contains(term) || searchableCompact.contains(compactTerm) else { return nil }
             if title == term {
                 total += 120
@@ -78,7 +81,7 @@ public enum CommandPaletteMatcher {
             guard let score = score(title: values.title,
                                     subtitle: values.subtitle,
                                     keywords: values.keywords,
-                                    query: query) else {
+                                    terms: terms) else {
                 return nil
             }
             return RankedItem(index: index, item: item, score: score)

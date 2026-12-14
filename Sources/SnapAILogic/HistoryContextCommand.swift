@@ -20,31 +20,8 @@ public struct HistoryContextCommandInput: Equatable {
     }
 }
 
-public struct HistoryContextCommandCriteria: Equatable {
-    public var actionFilter: String?
-    public var modelFilter: String?
-    public var tagFilter: String?
-    public var favoriteOnly: Bool
-
-    public init(actionFilter: String? = nil,
-                modelFilter: String? = nil,
-                tagFilter: String? = nil,
-                favoriteOnly: Bool = false) {
-        self.actionFilter = actionFilter
-        self.modelFilter = modelFilter
-        self.tagFilter = tagFilter
-        self.favoriteOnly = favoriteOnly
-    }
-}
-
-public struct HistoryContextCommandDescriptor: Equatable {
-    public var id: String
-    public var title: String
-    public var subtitle: String
-    public var systemImage: String
-    public var keywords: String
-    public var criteria: HistoryContextCommandCriteria
-}
+public typealias HistoryContextCommandCriteria = HistoryExportCommandCriteria
+public typealias HistoryContextCommandDescriptor = HistoryExportCommandDescriptor
 
 public enum HistoryContextCommandFactory {
     public static func descriptors(for history: [HistoryContextCommandInput],
@@ -52,6 +29,7 @@ public enum HistoryContextCommandFactory {
         let usableHistory = history.filter(\.isUsableForContext)
         guard !usableHistory.isEmpty else { return [] }
 
+        let facetLimit = max(0, facetLimit)
         var usedIDs: Set<String> = ["history-context-all", "history-context-favorites"]
         var result: [HistoryContextCommandDescriptor] = [
             HistoryContextCommandDescriptor(
@@ -64,8 +42,8 @@ public enum HistoryContextCommandFactory {
             )
         ]
 
-        for action in rankedFacetCounts(usableHistory.map(\.displayActionName), fallback: "未命名动作").prefix(facetLimit) {
-            let actionTitle = displayText(action.value, fallback: "未命名动作", maxLength: 80)
+        for action in HistoryFilterCriteria.rankedFacetCounts(usableHistory.map(\.displayActionName), fallback: "未命名动作").prefix(facetLimit) {
+            let actionTitle = MarkdownExportSafety.metadata(action.value, fallback: "未命名动作", maxLength: 80)
             result.append(HistoryContextCommandDescriptor(
                 id: CommandIdentifier.unique(prefix: "history-context-action",
                                              values: [action.value],
@@ -81,8 +59,8 @@ public enum HistoryContextCommandFactory {
             ))
         }
 
-        for model in rankedFacetCounts(usableHistory.map(\.displayModelFilterName), fallback: "未知模型").prefix(facetLimit) {
-            let modelTitle = displayText(model.value, fallback: "未知模型", maxLength: 120)
+        for model in HistoryFilterCriteria.rankedFacetCounts(usableHistory.map(\.displayModelFilterName), fallback: "未知模型").prefix(facetLimit) {
+            let modelTitle = MarkdownExportSafety.metadata(model.value, fallback: "未知模型", maxLength: 120)
             result.append(HistoryContextCommandDescriptor(
                 id: CommandIdentifier.unique(prefix: "history-context-model",
                                              values: [model.value],
@@ -98,9 +76,8 @@ public enum HistoryContextCommandFactory {
             ))
         }
 
-        for tag in rankedFacetCounts(usableHistory.flatMap { dedupedFacetValues($0.displayTags, fallback: nil) },
-                                     fallback: nil).prefix(facetLimit) {
-            let tagTitle = displayText(tag.value, fallback: "未命名标签", maxLength: 80)
+        for tag in HistoryFilterCriteria.rankedFacetCounts(usableHistory.flatMap { HistoryFilterCriteria.facetValues($0.displayTags) }).prefix(facetLimit) {
+            let tagTitle = MarkdownExportSafety.metadata(tag.value, fallback: "未命名标签", maxLength: 80)
             result.append(HistoryContextCommandDescriptor(
                 id: CommandIdentifier.unique(prefix: "history-context-tag",
                                              values: [tag.value],
@@ -131,49 +108,4 @@ public enum HistoryContextCommandFactory {
         return result
     }
 
-    private static func rankedFacetCounts(_ values: [String],
-                                          fallback: String?) -> [(value: String, count: Int)] {
-        values
-            .compactMap { normalizedFacetValue($0, fallback: fallback) }
-            .reduce(into: [String: Int]()) { counts, value in
-                counts[value, default: 0] += 1
-            }
-            .map { (value: $0.key, count: $0.value) }
-            .sorted {
-                if $0.count != $1.count { return $0.count > $1.count }
-                return facetValuePrecedes($0.value, $1.value)
-            }
-    }
-
-    private static func dedupedFacetValues(_ values: [String],
-                                           fallback: String?) -> [String] {
-        var seen = Set<String>()
-        var result: [String] = []
-        for value in values.compactMap({ normalizedFacetValue($0, fallback: fallback) }) {
-            guard !seen.contains(value) else { continue }
-            seen.insert(value)
-            result.append(value)
-        }
-        return result
-    }
-
-    private static func normalizedFacetValue(_ value: String,
-                                             fallback: String?) -> String? {
-        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty { return fallback }
-        return trimmed
-    }
-
-    private static func facetValuePrecedes(_ lhs: String, _ rhs: String) -> Bool {
-        lhs.compare(rhs,
-                    options: [.numeric],
-                    range: nil,
-                    locale: Locale(identifier: "zh_Hans_CN")) == .orderedAscending
-    }
-
-    private static func displayText(_ value: String,
-                                    fallback: String,
-                                    maxLength: Int) -> String {
-        MarkdownExportSafety.metadata(value, fallback: fallback, maxLength: maxLength)
-    }
 }

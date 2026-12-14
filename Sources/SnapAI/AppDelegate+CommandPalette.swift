@@ -6,7 +6,7 @@ extension AppDelegate {
     func commandPaletteItems() -> [CommandPaletteItem] {
         var items: [CommandPaletteItem] = []
         items.append(CommandPaletteItem(
-            id: "quick",
+            scope: .actions, id: "quick",
             title: "快捷提问",
             subtitle: "打开快捷提问面板",
             systemImage: "sparkles",
@@ -40,6 +40,7 @@ extension AppDelegate {
         for descriptor in ActionCommandFactory.descriptors(for: actionCommandInputs,
                                                            usageCounts: settings.actionUsageCounts) {
             items.append(CommandPaletteItem(
+                scope: .actions,
                 id: descriptor.id,
                 title: descriptor.title,
                 subtitle: descriptor.subtitle,
@@ -61,6 +62,7 @@ extension AppDelegate {
                                                                 activeProviderID: settings.activeProvider?.id,
                                                                 activeModel: settings.model) {
             items.append(CommandPaletteItem(
+                scope: .models,
                 id: descriptor.id,
                 title: descriptor.title,
                 subtitle: descriptor.subtitle,
@@ -79,7 +81,7 @@ extension AppDelegate {
         appendContextProfileCommandPaletteItems(to: &items)
         for entry in settings.history.filter(\.canReopen).prefix(30) {
             items.append(CommandPaletteItem(
-                id: "history-\(entry.id)",
+                scope: .recent, id: "history-\(entry.id)",
                 title: entry.preview,
                 subtitle: entry.commandPaletteSubtitle,
                 systemImage: entry.isFavorite ? "star.fill" : "clock.arrow.circlepath",
@@ -88,7 +90,7 @@ extension AppDelegate {
             ))
         }
         items.append(CommandPaletteItem(
-            id: "model-compare",
+            scope: .models, id: "model-compare",
             title: "双模型对照",
             subtitle: "并排对比两个模型的输出",
             systemImage: "rectangle.split.2x1",

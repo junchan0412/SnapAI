@@ -61,7 +61,19 @@ extension AppDelegate {
     }
 
     @objc func clearHistory() {
-        settings.clearHistory()
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "清空全部历史记录？"
+        alert.informativeText = "全部历史记录、已保存会话及其本机图片将被永久删除，无法撤销。"
+        alert.addButton(withTitle: "取消")
+        alert.addButton(withTitle: "清空全部历史").hasDestructiveAction = true
+        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        guard settings.clearHistory() else {
+            showAutomationAlert("未能清空全部历史或会话，请稍后重试。")
+            return
+        }
         buildMenu()
+        installMainMenu()
     }
 }

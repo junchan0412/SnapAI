@@ -38,7 +38,7 @@ struct GeneralSettingsSection: View {
 
     private var appIconSection: some View {
         let previewIsDark = settings.appIconAppearance.resolvesToDark(systemIsDark: colorScheme == .dark)
-        return SnapAISectionGroup("应用图标", subtitle: "自由切换多套棱镜主题，并独立设置图标的浅色与深色表现（实时同步 Dock 与侧栏）") {
+        return SnapAISectionGroup("应用图标", subtitle: "选择图标配色，并决定浅色或深色外观（实时同步 Dock 与侧栏）") {
             Picker("图标外观", selection: $settings.appIconAppearance) {
                 ForEach(AppIconAppearance.allCases) { mode in
                     Text(mode.title).tag(mode)
@@ -70,7 +70,7 @@ struct GeneralSettingsSection: View {
             VStack(spacing: 8) {
                 ZStack(alignment: .topTrailing) {
                     SnapAIAppIcon(settings: settings,
-                                  size: 56,
+                                  size: 64,
                                   styleOverride: style,
                                   isDarkOverride: isDark)
                         .frame(maxWidth: .infinity)
@@ -85,11 +85,11 @@ struct GeneralSettingsSection: View {
 
                 VStack(spacing: 2) {
                     Text(style.title)
-                        .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
+                        .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
                     Text(style.subtitle)
-                        .font(.system(size: 10.5))
+                        .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
@@ -112,7 +112,8 @@ struct GeneralSettingsSection: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("应用图标：\(style.title)（\(style.subtitle)）")
-        .accessibilityValue(isSelected ? "当前已选" : "点击切换")
+        .accessibilityValue(isSelected ? "当前已选" : "未选中")
+        .accessibilityHint("点击以切换应用图标")
     }
 
     private var behaviorAndCaptureSection: some View {

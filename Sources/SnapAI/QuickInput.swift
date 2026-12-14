@@ -9,7 +9,7 @@ final class QuickInputModel: ObservableObject {
     @Published var actionID: String = ""
     @Published private(set) var imageInput = QuickInputImageInput()
     @Published private(set) var imagePreview: NSImage? = nil
-    @Published private(set) var imageNotice: QuickInputImageNotice? = nil
+    @Published private(set) var imageWarning: String?
     @Published var isCapturing = false
     @Published var isCropping = false
     /// 发送后短暂为 true,用于在发送按钮上显示「已发送」反馈。
@@ -26,13 +26,21 @@ final class QuickInputModel: ObservableObject {
 
     var imageData: Data? { imageInput.imageData }
     var imageMimeType: String { imageInput.mimeType }
-    var canSubmitContent: Bool { imageInput.submission(prompt: text) != nil }
+    var currentAction: AIAction? {
+        let enabled = settings.enabledActions
+        return enabled.first { $0.id == actionID } ?? enabled.first
+    }
+
+    var canSubmit: Bool {
+        guard !isCapturing, !didJustSend, !isCropping, currentAction != nil else { return false }
+        return imageInput.canSubmit(prompt: text)
+    }
 
     var imageSubmissionDescription: String {
         switch imageInput.mode {
-        case .image: return "发送问题与原图；OCR 文字不会自动加入。"
-        case .text: return "仅发送问题与 OCR 文字，原图留在本机。"
-        case .imageAndText: return "发送问题、原图与 OCR 文字。"
+        case .image: return "仅发送原图"
+        case .text: return "仅发送识别文字"
+        case .imageAndText: return "原图和识别文字"
         }
     }
 
@@ -58,9 +66,7 @@ final class QuickInputModel: ObservableObject {
             }
             return
         }
-        let act = settings.enabledActions.first(where: { $0.id == actionID })
-            ?? settings.enabledActions.first
-        guard let act = act else { return }
+        guard let act = currentAction else { return }
         guard onSubmit?(submission.text, act, submission.imageData, submission.imageMimeType) == true else {
             showTransientStatus("已保留草稿")
             return
@@ -93,22 +99,22 @@ final class QuickInputModel: ObservableObject {
         imageRecognitionTask = nil
         imageInput.clear()
         imagePreview = nil
-        imageNotice = nil
+        imageWarning = nil
     }
 
     /// 从剪贴板读取图片(#3)
     func pasteImageFromClipboard() {
         guard let image = NSPasteboard.general
             .readObjects(forClasses: [NSImage.self], options: nil)?.first as? NSImage else {
-            imageNotice = .warning(QuickInputImageStatus.clipboardMissingMessage)
+            imageWarning = "剪贴板里没有图片。请先复制图片，或点击截图按钮。"
             return
         }
         guard let payload = image.snapAIOptimizedData() else {
-            imageNotice = .warning(ScreenCaptureFailureDiagnostic(
+            imageWarning = ScreenCaptureFailureDiagnostic(
                 reason: .optimizedImageTooLarge,
                 permissionGranted: true,
                 output: .missing
-            ).userMessage)
+            ).userMessage
             return
         }
         attachImage(payload)
@@ -116,18 +122,18 @@ final class QuickInputModel: ObservableObject {
 
     func attachImage(_ payload: SnapAIImagePayload) {
         guard let preview = NSImage(data: payload.data) else {
-            imageNotice = .warning(ScreenCaptureFailureDiagnostic(
+            imageWarning = ScreenCaptureFailureDiagnostic(
                 reason: .invalidImage,
                 permissionGranted: true,
                 output: .missing
-            ).userMessage)
+            ).userMessage
             return
         }
         imageRecognitionTask?.cancel()
         imageRecognitionTask = nil
         imageInput.attach(data: payload.data, mimeType: payload.mimeType)
         imagePreview = preview
-        imageNotice = .success(QuickInputImageStatus.optimizedMessage(payload: payload))
+        imageWarning = nil
         if settings.imageOCREnabled { recognizeImageText() }
     }
 
@@ -184,7 +190,8 @@ final class QuickInputController: NSObject, NSWindowDelegate {
 
     func show() {
         let view = QuickInputView(model: model, onClose: { [weak self] in self?.hide() },
-                                  onCapture: { [weak self] mode in self?.captureScreen(mode: mode) })
+                                  onCapture: { [weak self] mode in self?.captureScreen(mode: mode) },
+                                  onHeightChange: { [weak self] height in self?.fitContent(height) })
         let panel: FloatingPanel
         let hosting: NSHostingView<QuickInputView>
         if let existing = self.panel, let existingHosting = hostingView {
@@ -196,7 +203,7 @@ final class QuickInputController: NSObject, NSWindowDelegate {
             hosting.safeAreaRegions = []
             panel = FloatingPanel(contentRect: NSRect(x: 0, y: 0, width: 560, height: 140))
             panel.contentView = hosting
-            panel.minSize = NSSize(width: 480, height: 124)
+            panel.minSize = NSSize(width: 500, height: 124)
             panel.delegate = self
             self.panel = panel
             self.hostingView = hosting
@@ -219,6 +226,16 @@ final class QuickInputController: NSObject, NSWindowDelegate {
             panel.makeFirstResponder(editor)
         }
         installEscMonitor()
+    }
+
+    private func fitContent(_ height: CGFloat) {
+        guard let panel, panel.isVisible, !panel.inLiveResize else { return }
+        var frame = panel.frame
+        let top = frame.maxY
+        frame.size.height = max(128, ceil(height))
+        guard frame.height != panel.frame.height else { return }
+        frame.origin.y = top - frame.height
+        panel.setFrame(panel.constrainFrameRect(frame, to: panel.screen), display: true)
     }
 
     // 窗口移动后记忆位置,下次沿用。
@@ -365,6 +382,13 @@ final class QuickInputController: NSObject, NSWindowDelegate {
                 return event
             }
             if event.keyCode == 53 { self.hide(); return nil }
+            if event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command,
+               event.charactersIgnoringModifiers?.lowercased() == "v", !self.model.isCapturing,
+               NSPasteboard.general.availableType(from: [.string]) == nil,
+               NSPasteboard.general.canReadObject(forClasses: [NSImage.self], options: nil) {
+                self.model.pasteImageFromClipboard()
+                return nil
+            }
             return event
         }
     }
@@ -379,37 +403,6 @@ final class QuickInputController: NSObject, NSWindowDelegate {
 struct SnapAIImagePayload {
     var data: Data
     var mimeType: String
-}
-
-enum QuickInputImageStatus {
-    static let clipboardMissingMessage = "剪贴板中没有可用图片,请先复制图片后再试。"
-
-    static func optimizedMessage(payload: SnapAIImagePayload) -> String {
-        let format = payload.mimeType == "image/jpeg" ? "JPEG" : "PNG"
-        return "图片已优化为 \(formatByteCount(payload.data.count)) \(format),发送前会按 AI 接口限制校验。"
-    }
-
-    private static func formatByteCount(_ bytes: Int) -> String {
-        ByteCountFormatter.string(fromByteCount: Int64(max(0, bytes)),
-                                  countStyle: .file)
-    }
-}
-
-struct QuickInputImageNotice {
-    var message: String
-    var isWarning: Bool
-
-    var systemImage: String {
-        isWarning ? "exclamationmark.triangle" : "checkmark.circle"
-    }
-
-    static func success(_ message: String) -> Self {
-        Self(message: message, isWarning: false)
-    }
-
-    static func warning(_ message: String) -> Self {
-        Self(message: message, isWarning: true)
-    }
 }
 
 extension NSImage {

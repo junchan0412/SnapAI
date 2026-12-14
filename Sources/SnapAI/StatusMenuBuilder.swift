@@ -170,7 +170,7 @@ enum StatusMenuBuilder {
             sub.addItem(item)
         }
         sub.addItem(.separator())
-        let clear = sub.addItem(withTitle: "清空全部历史", action: #selector(AppDelegate.clearHistory), keyEquivalent: "")
+        let clear = sub.addItem(withTitle: "清空全部历史…", action: #selector(AppDelegate.clearHistory), keyEquivalent: "")
         clear.target = host
         return sub
     }
