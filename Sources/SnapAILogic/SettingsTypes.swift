@@ -33,6 +33,28 @@ package enum APIProtocol: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+/// OpenAI 兼容服务商的接口模式：Chat Completions (/chat/completions) 或 Responses (/responses)
+package enum OpenAIAPIMode: String, Codable, CaseIterable, Identifiable {
+    case chatCompletions = "chat_completions"
+    case responses = "responses"
+
+    package var id: String { rawValue }
+
+    package var displayName: String {
+        switch self {
+        case .chatCompletions: return "Chat Completions"
+        case .responses: return "Responses"
+        }
+    }
+
+    package var endpointPath: String {
+        switch self {
+        case .chatCompletions: return "/chat/completions"
+        case .responses: return "/responses"
+        }
+    }
+}
+
 /// 应用图标主题风格
 public enum AppIconStyle: String, Codable, CaseIterable, Identifiable {
     case aurora

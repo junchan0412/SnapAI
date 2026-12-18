@@ -153,11 +153,15 @@ package struct ProviderCustomHeader: Codable, Identifiable, Equatable, Hashable 
 
 /// 一个 AI 供应商配置:协议 + 端点 + Key + 模型列表
 package struct AIProvider: Codable, Identifiable, Equatable {
+    package static let maxCustomUserAgentLength = 300
+
     package var id: String = UUID().uuidString
     package var name: String = "新服务商"
     package var apiProtocol: APIProtocol = .openAI
+    package var openAIAPIMode: OpenAIAPIMode = .chatCompletions
     package var baseURL: String = ""
     package var preserveExactBaseURL: Bool = false
+    package var customUserAgent: String = ""
     package var websiteURL: String = ""
     package var customIcon: String? = nil
     package var presetID: String? = nil
@@ -172,6 +176,33 @@ package struct AIProvider: Codable, Identifiable, Equatable {
     package var outputTokenParameterMode: OutputTokenParameterMode = .maxTokens
     package var streamUsageEnabled: Bool = true
     package var requestTimeout: Double? = nil   // #13 nil = 默认 60s
+
+    package static func customUserAgentValidationIssue(_ raw: String) -> String? {
+        guard !raw.isEmpty else { return nil }
+        if raw.unicodeScalars.contains(where: { $0 == "\r" || $0 == "\n" || $0.value == 0 || ($0.value < 0x20 && $0 != "\t") }) {
+            return "User-Agent 不能包含换行符或控制字符"
+        }
+        if raw.trimmingCharacters(in: .whitespacesAndNewlines).count > maxCustomUserAgentLength {
+            return "User-Agent 长度不能超过 \(maxCustomUserAgentLength) 个字符"
+        }
+        return nil
+    }
+
+    package var effectiveCustomUserAgent: String? {
+        let trimmed = customUserAgent.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, Self.customUserAgentValidationIssue(trimmed) == nil else {
+            return nil
+        }
+        return trimmed
+    }
+
+    package var protocolDisplayBadge: String {
+        if isAppleOnDevice { return "本机端侧" }
+        if apiProtocol == .openAI && openAIAPIMode == .responses {
+            return "OpenAI · Responses"
+        }
+        return apiProtocol.shortLabel
+    }
 
     /// 已启用的模型名(用于菜单栏快速切换)
     package var enabledModelNames: [String] {
@@ -241,7 +272,7 @@ package struct AIProvider: Codable, Identifiable, Equatable {
 
     // apiKey 不参与编解码,改由本地加密密钥存储管理
     package enum CodingKeys: String, CodingKey {
-        case id, name, apiProtocol, baseURL, preserveExactBaseURL, websiteURL, customIcon, presetID
+        case id, name, apiProtocol, openAIAPIMode, baseURL, preserveExactBaseURL, customUserAgent, websiteURL, customIcon, presetID
         case models, customHeaders, isEnabled, temperature, maxTokens
         case outputTokenParameterMode, streamUsageEnabled, requestTimeout
     }
@@ -249,8 +280,10 @@ package struct AIProvider: Codable, Identifiable, Equatable {
     package init(id: String = UUID().uuidString,
          name: String = "新服务商",
          apiProtocol: APIProtocol = .openAI,
+         openAIAPIMode: OpenAIAPIMode = .chatCompletions,
          baseURL: String = "",
          preserveExactBaseURL: Bool = false,
+         customUserAgent: String = "",
          websiteURL: String = "",
          customIcon: String? = nil,
          presetID: String? = nil,
@@ -266,8 +299,10 @@ package struct AIProvider: Codable, Identifiable, Equatable {
         self.id = id
         self.name = name
         self.apiProtocol = apiProtocol
+        self.openAIAPIMode = openAIAPIMode
         self.baseURL = baseURL
         self.preserveExactBaseURL = preserveExactBaseURL
+        self.customUserAgent = customUserAgent
         self.websiteURL = websiteURL
         self.customIcon = customIcon
         self.presetID = presetID
@@ -287,8 +322,10 @@ package struct AIProvider: Codable, Identifiable, Equatable {
         id = (try? c.decode(String.self, forKey: .id)) ?? UUID().uuidString
         name = (try? c.decode(String.self, forKey: .name)) ?? "新服务商"
         apiProtocol = (try? c.decode(APIProtocol.self, forKey: .apiProtocol)) ?? .openAI
+        openAIAPIMode = (try? c.decode(OpenAIAPIMode.self, forKey: .openAIAPIMode)) ?? .chatCompletions
         baseURL = (try? c.decode(String.self, forKey: .baseURL)) ?? ""
         preserveExactBaseURL = (try? c.decode(Bool.self, forKey: .preserveExactBaseURL)) ?? false
+        customUserAgent = (try? c.decode(String.self, forKey: .customUserAgent)) ?? ""
         websiteURL = (try? c.decode(String.self, forKey: .websiteURL)) ?? ""
         customIcon = try? c.decode(String.self, forKey: .customIcon)
         presetID = try? c.decode(String.self, forKey: .presetID)
@@ -308,8 +345,12 @@ package struct AIProvider: Codable, Identifiable, Equatable {
         try c.encode(id, forKey: .id)
         try c.encode(name, forKey: .name)
         try c.encode(apiProtocol, forKey: .apiProtocol)
+        try c.encode(openAIAPIMode, forKey: .openAIAPIMode)
         try c.encode(baseURL, forKey: .baseURL)
         try c.encode(preserveExactBaseURL, forKey: .preserveExactBaseURL)
+        if !customUserAgent.isEmpty {
+            try c.encode(customUserAgent, forKey: .customUserAgent)
+        }
         try c.encode(websiteURL, forKey: .websiteURL)
         try c.encodeIfPresent(customIcon, forKey: .customIcon)
         try c.encodeIfPresent(presetID, forKey: .presetID)

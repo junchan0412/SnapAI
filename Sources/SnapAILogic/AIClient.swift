@@ -19,7 +19,7 @@ package struct ChatMessage: Sendable, Equatable {
     }
 }
 
-/// 把 ChatMessage 转成 OpenAI 格式的字典(自动处理图片)
+/// 把 ChatMessage 转成 OpenAI Chat Completions 格式的字典(自动处理图片)
 private func openAIMessageDict(_ msg: ChatMessage) -> [String: Any] {
     if let img = msg.imageData {
         let b64 = img.base64EncodedString()
@@ -30,6 +30,28 @@ private func openAIMessageDict(_ msg: ChatMessage) -> [String: Any] {
         return ["role": msg.role.rawValue, "content": content]
     }
     return ["role": msg.role.rawValue, "content": msg.content]
+}
+
+/// 把 ChatMessage 转成 OpenAI Responses API 的 input 消息项(自动处理图片与多轮角色)
+private func openAIResponsesInputDict(_ msg: ChatMessage) -> [String: Any] {
+    if msg.role == .assistant {
+        return [
+            "role": "assistant",
+            "content": [["type": "output_text", "text": msg.content]]
+        ]
+    }
+    var content: [[String: Any]] = []
+    if !msg.content.isEmpty || msg.imageData == nil {
+        content.append(["type": "input_text", "text": msg.content])
+    }
+    if let img = msg.imageData {
+        let b64 = img.base64EncodedString()
+        content.append([
+            "type": "input_image",
+            "image_url": "data:\(msg.imageMimeType);base64,\(b64)"
+        ])
+    }
+    return ["role": "user", "content": content]
 }
 
 /// 把 ChatMessage 转成 Anthropic 格式的字典(自动处理图片)
@@ -316,7 +338,7 @@ package final class AIClient {
         let methodSuffixes: [String]
         switch proto {
         case .openAI, .anthropic:
-            methodSuffixes = ["/chat/completions", "/completions", "/messages", "/models"]
+            methodSuffixes = ["/chat/completions", "/responses", "/completions", "/messages", "/models"]
         case .gemini:
             methodSuffixes = ["/models"]
         }
@@ -404,7 +426,7 @@ package final class AIClient {
         let chatURL: String
         switch provider.apiProtocol {
         case .openAI:
-            chatURL = base + "/chat/completions"
+            chatURL = base + provider.openAIAPIMode.endpointPath
         case .anthropic:
             chatURL = base + "/messages"
         case .gemini:
@@ -460,6 +482,9 @@ package final class AIClient {
 
     private func applyCustomHeaders(to request: inout URLRequest, provider: AIProvider?) {
         guard let provider else { return }
+        if let userAgent = provider.effectiveCustomUserAgent {
+            request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        }
         for header in provider.customHeaders where header.isUsableForRequest {
             request.setValue(header.trimmedValue, forHTTPHeaderField: header.trimmedName)
         }
@@ -528,16 +553,33 @@ package final class AIClient {
         var req: URLRequest
         switch proto {
         case .openAI:
-            url = try endpoint("/chat/completions")
-            req = URLRequest(url: url)
-            var body: [String: Any] = [
-                "model": targetModel,
-                "messages": [["role": "user", "content": "hi"]]
-            ]
-            if let outputTokens = Self.openAIOutputTokenParameter(settings: settings, value: 1) {
-                body[outputTokens.key] = outputTokens.value
+            let mode = settings.activeProvider?.openAIAPIMode ?? .chatCompletions
+            switch mode {
+            case .chatCompletions:
+                url = try endpoint("/chat/completions")
+                req = URLRequest(url: url)
+                var body: [String: Any] = [
+                    "model": targetModel,
+                    "messages": [["role": "user", "content": "hi"]]
+                ]
+                if let outputTokens = Self.openAIOutputTokenParameter(settings: settings, value: 1) {
+                    body[outputTokens.key] = outputTokens.value
+                }
+                req.httpBody = try JSONSerialization.data(withJSONObject: body)
+            case .responses:
+                url = try endpoint("/responses")
+                req = URLRequest(url: url)
+                var body: [String: Any] = [
+                    "model": targetModel,
+                    "input": "hi",
+                    "stream": false
+                ]
+                if (settings.activeProvider?.outputTokenParameterMode ?? .maxTokens) != .omitted {
+                    // OpenAI Responses API 要求 max_output_tokens >= 16
+                    body["max_output_tokens"] = 16
+                }
+                req.httpBody = try JSONSerialization.data(withJSONObject: body)
             }
-            req.httpBody = try JSONSerialization.data(withJSONObject: body)
         case .anthropic:
             url = try endpoint("/messages")
             req = URLRequest(url: url)
@@ -812,6 +854,7 @@ package final class AIClient {
     private struct StreamConfiguration {
         var request: URLRequest
         var apiProtocol: APIProtocol
+        var openAIAPIMode: OpenAIAPIMode
         var model: String
         var temperature: Double
         var maxTokens: Int
@@ -824,10 +867,11 @@ package final class AIClient {
     private func streamConfiguration(action: AIAction?) throws -> StreamConfiguration {
         try validateReady(requireModel: true)
         let apiProtocol = settings.apiProtocol
+        let openAIAPIMode = settings.activeProvider?.openAIAPIMode ?? .chatCompletions
         let path: String
         switch apiProtocol {
         case .openAI:
-            path = "/chat/completions"
+            path = openAIAPIMode.endpointPath
         case .anthropic:
             path = "/messages"
         case .gemini:
@@ -846,6 +890,7 @@ package final class AIClient {
         applyCustomHeaders(to: &request, provider: settings.activeProvider)
         return StreamConfiguration(request: request,
                                    apiProtocol: apiProtocol,
+                                   openAIAPIMode: openAIAPIMode,
                                    model: settings.model,
                                    temperature: effectiveTemperature,
                                    maxTokens: Self.effectiveMaxTokens(settings: settings,
@@ -865,14 +910,36 @@ package final class AIClient {
         var body: [String: Any]
         switch configuration.apiProtocol {
         case .openAI:
-            body = [
-                "model": configuration.model,
-                "temperature": configuration.temperature,
-                "stream": true,
-                "messages": messages.map(openAIMessageDict)
-            ]
-            if configuration.includeUsage { body["stream_options"] = ["include_usage": true] }
-            if let parameter = configuration.outputTokenParameter { body[parameter.key] = parameter.value }
+            switch configuration.openAIAPIMode {
+            case .chatCompletions:
+                body = [
+                    "model": configuration.model,
+                    "temperature": configuration.temperature,
+                    "stream": true,
+                    "messages": messages.map(openAIMessageDict)
+                ]
+                if configuration.includeUsage { body["stream_options"] = ["include_usage": true] }
+                if let parameter = configuration.outputTokenParameter { body[parameter.key] = parameter.value }
+            case .responses:
+                let systemText = messages.filter { $0.role == .system }.map(\.content).joined(separator: "\n")
+                let conversation = messages.filter { $0.role != .system }
+                body = [
+                    "model": configuration.model,
+                    "stream": true,
+                    "input": conversation.map(openAIResponsesInputDict)
+                ]
+                if !systemText.isEmpty {
+                    body["instructions"] = systemText
+                }
+                if configuration.outputTokenParameter != nil {
+                    body["max_output_tokens"] = max(16, configuration.maxTokens)
+                }
+                if configuration.thinkingBudget != nil {
+                    body["reasoning"] = ["effort": "medium", "summary": "auto"]
+                } else {
+                    body["temperature"] = configuration.temperature
+                }
+            }
         case .anthropic:
             body = [
                 "model": configuration.model,
@@ -914,7 +981,8 @@ package final class AIClient {
         try await checkStatus(response, bytes: bytes)
 
         var parser = ServerSentEventParser()
-        var decoder = AIStreamDecoder(apiProtocol: configuration.apiProtocol)
+        var decoder = AIStreamDecoder(apiProtocol: configuration.apiProtocol,
+                                      openAIAPIMode: configuration.openAIAPIMode)
         var usageTailTimeout: Task<Void, Never>?
         defer { usageTailTimeout?.cancel() }
         do {
@@ -925,7 +993,11 @@ package final class AIClient {
                 if !delta.isEmpty { await onDelta(delta) }
                 if decoder.streamTerminated { break }
                 if decoder.isFinished {
-                    if configuration.apiProtocol != .openAI || !configuration.includeUsage || delta.usage?.isComplete == true {
+                    let waitsForOpenAIChatUsageTail = configuration.apiProtocol == .openAI
+                        && configuration.openAIAPIMode == .chatCompletions
+                        && configuration.includeUsage
+                        && delta.usage?.isComplete != true
+                    if !waitsForOpenAIChatUsageTail {
                         break
                     }
                     if usageTailTimeout == nil {

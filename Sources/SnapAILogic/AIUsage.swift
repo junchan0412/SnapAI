@@ -30,9 +30,11 @@ package struct AIUsage: Codable, Equatable, Sendable {
         let usage: AIUsage
         switch apiProtocol {
         case .openAI:
-            usage = AIUsage(inputTokens: count(json["prompt_tokens"]),
-                            outputTokens: count(json["completion_tokens"]),
-                            cachedInputTokens: count((json["prompt_tokens_details"] as? [String: Any])?["cached_tokens"]))
+            let cached = count((json["prompt_tokens_details"] as? [String: Any])?["cached_tokens"])
+                ?? count((json["input_tokens_details"] as? [String: Any])?["cached_tokens"])
+            usage = AIUsage(inputTokens: count(json["prompt_tokens"]) ?? count(json["input_tokens"]),
+                            outputTokens: count(json["completion_tokens"]) ?? count(json["output_tokens"]),
+                            cachedInputTokens: cached)
         case .anthropic:
             let input = count(json["input_tokens"])
             let cached = count(json["cache_read_input_tokens"])

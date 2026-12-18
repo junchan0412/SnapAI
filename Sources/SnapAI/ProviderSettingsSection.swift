@@ -579,7 +579,7 @@ struct ProviderSettingsSection: View {
                         SnapAISemanticPill(title: "当前默认", systemImage: "star.fill", tone: .info)
                     }
                     SnapAISemanticPill(
-                        title: provider.isAppleOnDevice ? "本机端侧" : provider.apiProtocol.shortLabel,
+                        title: provider.protocolDisplayBadge,
                         systemImage: provider.isAppleOnDevice ? "apple.logo" : "arrow.left.arrow.right",
                         tone: .neutral
                     )
@@ -763,6 +763,40 @@ struct ProviderSettingsSection: View {
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 11)
+
+                    if provider.apiProtocol == .openAI {
+                        SnapAIFormDivider()
+
+                        HStack(alignment: .center, spacing: 12) {
+                            Text("接口模式")
+                                .font(SnapAIUI.Typography.bodyText.weight(.medium))
+                                .frame(width: 78, alignment: .leading)
+                            Picker("", selection: Binding(
+                                get: { SettingsPageBinding.providerValue(settings, providerID: provider.id, keyPath: \.openAIAPIMode) },
+                                set: { newMode in
+                                    guard SettingsPageBinding.setProviderValue(settings, providerID: provider.id, keyPath: \.openAIAPIMode, to: newMode) else { return }
+                                    tester.clearResult(for: provider.id)
+                                    commit()
+                                }
+                            )) {
+                                ForEach(OpenAIAPIMode.allCases) { mode in
+                                    Text(mode.displayName).tag(mode)
+                                }
+                            }
+                            .labelsHidden()
+                            .pickerStyle(.segmented)
+                            .frame(maxWidth: 260)
+                            .accessibilityLabel("OpenAI 接口模式")
+
+                            Text(provider.openAIAPIMode.endpointPath)
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                    }
 
                     SnapAIFormDivider()
 
@@ -1294,6 +1328,7 @@ struct ProviderSettingsSection: View {
             provider.temperature.map { String(format: "Temp %.2f", $0) },
             provider.maxTokens.map { "Max \($0)" },
             provider.requestTimeout.map { "超时 \(Int($0))s" },
+            provider.effectiveCustomUserAgent != nil ? "自定义 UA" : nil,
             customCount > 0 ? "\(customCount) 个自定义请求头" : nil
         ].compactMap { $0 }
 
@@ -1312,7 +1347,7 @@ struct ProviderSettingsSection: View {
                         Text("高级连接参数与请求头")
                             .font(SnapAIUI.Typography.sectionTitle)
                             .foregroundStyle(.primary)
-                        Text(subtitleParts.isEmpty ? "沿用全局 Temperature、输出上限、超时与默认请求头" : subtitleParts.joined(separator: " · "))
+                        Text(subtitleParts.isEmpty ? "沿用全局 Temperature、输出上限、超时、默认 UA 与请求头" : subtitleParts.joined(separator: " · "))
                             .font(SnapAIUI.Typography.metaText)
                             .foregroundStyle(.secondary)
                     }
@@ -1330,6 +1365,8 @@ struct ProviderSettingsSection: View {
                     providerParams(provider)
                     if !provider.isAppleOnDevice {
                         SnapAIFormDivider(inset: 0)
+                        providerUserAgentSection(provider)
+                        SnapAIFormDivider(inset: 0)
                         ProviderCustomHeadersEditor(providerID: provider.id,
                                                     settings: settings,
                                                     commit: commit,
@@ -1340,6 +1377,79 @@ struct ProviderSettingsSection: View {
             }
         }
         .snapAIGlassCard()
+    }
+
+    private func providerUserAgentSection(_ provider: AIProvider) -> some View {
+        let validationIssue = AIProvider.customUserAgentValidationIssue(provider.customUserAgent)
+        return VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 8) {
+                Text("User-Agent (UA)")
+                    .font(SnapAIUI.Typography.metaText.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Menu {
+                    ForEach(ProviderUserAgentPreset.presets) { preset in
+                        Button(preset.title) {
+                            guard SettingsPageBinding.setProviderValue(settings,
+                                                                        providerID: provider.id,
+                                                                        keyPath: \.customUserAgent,
+                                                                        to: preset.value) else { return }
+                            tester.clearResult(for: provider.id)
+                            commit()
+                        }
+                    }
+                } label: {
+                    Label("常用预设", systemImage: "text.badge.checkmark")
+                }
+                .buttonStyle(SnapAISecondaryButtonStyle(compact: true))
+                .fixedSize()
+            }
+
+            HStack(spacing: 6) {
+                TextField("留空使用系统默认 User-Agent",
+                          text: Binding(
+                            get: { SettingsPageBinding.providerValue(settings, providerID: provider.id, keyPath: \.customUserAgent) },
+                            set: { newValue in
+                                guard SettingsPageBinding.setProviderValue(settings, providerID: provider.id, keyPath: \.customUserAgent, to: newValue) else { return }
+                                tester.clearResult(for: provider.id)
+                                applyCommit(.deferredSave)
+                            }
+                          ),
+                          onCommit: commit)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 11.5, design: .monospaced))
+                    .accessibilityLabel("自定义 User-Agent")
+
+                if !provider.customUserAgent.isEmpty {
+                    Button {
+                        guard SettingsPageBinding.setProviderValue(settings, providerID: provider.id, keyPath: \.customUserAgent, to: "") else { return }
+                        tester.clearResult(for: provider.id)
+                        commit()
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("恢复系统默认 User-Agent")
+                    .accessibilityLabel("清空自定义 User-Agent")
+                }
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 6)
+            .snapAIGlassField(radius: 7)
+
+            if let validationIssue {
+                Text(validationIssue)
+                    .font(.caption2)
+                    .foregroundStyle(SnapAIUI.StatusColor.warning)
+            } else {
+                Text("应用到该服务商的流式对话、连接测试与模型拉取请求，可绕过中转站或 WAF 对默认客户端 UA 的限制。")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 
     @ViewBuilder
@@ -1422,22 +1532,34 @@ struct ProviderSettingsSection: View {
                 .foregroundStyle(.secondary)
 
             if provider.apiProtocol == .openAI && !provider.isAppleOnDevice {
-                Toggle("流式请求返回实际 Token 用量（stream_options）", isOn: bindingForProvider(provider.id, \.streamUsageEnabled))
-                    .font(SnapAIUI.Typography.metaText)
-
-                HStack(spacing: 8) {
-                    Text("输出长度字段名")
+                if provider.openAIAPIMode == .chatCompletions {
+                    Toggle("流式请求返回实际 Token 用量（stream_options）", isOn: bindingForProvider(provider.id, \.streamUsageEnabled))
                         .font(SnapAIUI.Typography.metaText)
-                        .foregroundStyle(.secondary)
-                    Picker("", selection: bindingForProvider(provider.id, \.outputTokenParameterMode)) {
-                        ForEach(OutputTokenParameterMode.allCases) { mode in
-                            Text(mode.displayName).tag(mode)
+
+                    HStack(spacing: 8) {
+                        Text("输出长度字段名")
+                            .font(SnapAIUI.Typography.metaText)
+                            .foregroundStyle(.secondary)
+                        Picker("", selection: bindingForProvider(provider.id, \.outputTokenParameterMode)) {
+                            ForEach(OutputTokenParameterMode.allCases) { mode in
+                                Text(mode.displayName).tag(mode)
+                            }
                         }
+                        .labelsHidden()
+                        .pickerStyle(.segmented)
+                        .controlSize(.small)
+                        .frame(width: 260)
                     }
-                    .labelsHidden()
-                    .pickerStyle(.segmented)
-                    .controlSize(.small)
-                    .frame(width: 260)
+                } else {
+                    Toggle("发送最大输出长度限制（max_output_tokens）", isOn: Binding(
+                        get: { SettingsPageBinding.providerValue(settings, providerID: provider.id, keyPath: \.outputTokenParameterMode) != .omitted },
+                        set: { sendLimit in
+                            let mode: OutputTokenParameterMode = sendLimit ? .maxTokens : .omitted
+                            guard SettingsPageBinding.setProviderValue(settings, providerID: provider.id, keyPath: \.outputTokenParameterMode, to: mode) else { return }
+                            commit()
+                        }
+                    ))
+                    .font(SnapAIUI.Typography.metaText)
                 }
             }
         }

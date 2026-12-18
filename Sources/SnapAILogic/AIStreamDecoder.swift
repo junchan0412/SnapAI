@@ -112,20 +112,22 @@ package struct AIStreamDelta: Equatable {
 
 package struct AIStreamDecoder {
     package let apiProtocol: APIProtocol
+    package let openAIAPIMode: OpenAIAPIMode
     package private(set) var isFinished = false
     package private(set) var streamTerminated = false
     private var hasContent = false
     private var stopReason: String?
 
-    package init(apiProtocol: APIProtocol) {
+    package init(apiProtocol: APIProtocol, openAIAPIMode: OpenAIAPIMode = .chatCompletions) {
         self.apiProtocol = apiProtocol
+        self.openAIAPIMode = openAIAPIMode
     }
 
     package mutating func decode(_ event: ServerSentEvent) throws -> AIStreamDelta {
         guard !streamTerminated else { return AIStreamDelta() }
         let payload = event.data.trimmingCharacters(in: .whitespacesAndNewlines)
         if payload.isEmpty { return AIStreamDelta() }
-        if event.name == "ping" { return AIStreamDelta() }
+        if event.name == "ping" || event.name == "keepalive" { return AIStreamDelta() }
         if event.name == "error" {
             throw AIClient.AIError.streamError(AIClient.sanitizedResponseBody(payload, fallback: "服务返回了流式错误"))
         }
@@ -142,14 +144,18 @@ package struct AIStreamDecoder {
         var delta: AIStreamDelta
         switch apiProtocol {
         case .openAI:
-            if let message = AIClient.openAIStreamErrorMessage(from: json) {
-                throw AIClient.AIError.streamError(message)
-            }
-            let wasFinished = isFinished
-            delta = wasFinished ? AIStreamDelta() : decodeOpenAI(json)
-            if let usage = json["usage"] as? [String: Any] {
-                delta.usage = AIUsage.parse(usage, apiProtocol: .openAI)
-                delta.usage?.isFinal = isFinished || (json["choices"] as? [[String: Any]])?.isEmpty == true
+            if openAIAPIMode == .responses {
+                delta = try decodeOpenAIResponses(json, eventName: event.name)
+            } else {
+                if let message = AIClient.openAIStreamErrorMessage(from: json) {
+                    throw AIClient.AIError.streamError(message)
+                }
+                let wasFinished = isFinished
+                delta = wasFinished ? AIStreamDelta() : decodeOpenAI(json)
+                if let usage = json["usage"] as? [String: Any] {
+                    delta.usage = AIUsage.parse(usage, apiProtocol: .openAI)
+                    delta.usage?.isFinal = isFinished || (json["choices"] as? [[String: Any]])?.isEmpty == true
+                }
             }
         case .anthropic:
             if let message = AIClient.anthropicStreamErrorMessage(from: json) {
@@ -200,6 +206,93 @@ package struct AIStreamDecoder {
         return AIStreamDelta(content: delta["content"] as? String ?? "",
                              thinking: (delta["reasoning_content"] as? String)
                                 ?? (delta["reasoning"] as? String) ?? "")
+    }
+
+    private mutating func decodeOpenAIResponses(_ json: [String: Any], eventName: String?) throws -> AIStreamDelta {
+        let type = (json["type"] as? String) ?? eventName ?? ""
+        if type == "error" {
+            let message = AIClient.openAIStreamErrorMessage(from: json)
+                ?? AIClient.sanitizedResponseBody((json["message"] as? String) ?? "", fallback: "OpenAI Responses 返回了流式错误")
+            throw AIClient.AIError.streamError(message)
+        }
+        if let message = AIClient.openAIStreamErrorMessage(from: json) {
+            throw AIClient.AIError.streamError(message)
+        }
+
+        switch type {
+        case "response.output_text.delta":
+            let text = json["delta"] as? String ?? ""
+            return AIStreamDelta(content: text)
+
+        case "response.output_text.done":
+            if !hasContent, let text = json["text"] as? String, !text.isEmpty {
+                return AIStreamDelta(content: text)
+            }
+            return AIStreamDelta()
+
+        case "response.reasoning_summary_text.delta", "response.reasoning_text.delta", "response.reasoning.delta":
+            let thought = json["delta"] as? String ?? ""
+            return AIStreamDelta(thinking: thought)
+
+        case "response.refusal.delta":
+            stopReason = "refusal"
+            return AIStreamDelta()
+
+        case "response.failed":
+            let responseObj = (json["response"] as? [String: Any]) ?? json
+            if let message = AIClient.openAIStreamErrorMessage(from: responseObj) {
+                throw AIClient.AIError.streamError(message)
+            }
+            throw AIClient.AIError.streamError("OpenAI Responses 请求失败")
+
+        case "response.completed", "response.incomplete":
+            let responseObj = (json["response"] as? [String: Any]) ?? json
+            var delta = AIStreamDelta()
+            if let usageObj = responseObj["usage"] as? [String: Any] {
+                delta.usage = AIUsage.parse(usageObj, apiProtocol: .openAI)
+                delta.usage?.isFinal = true
+            }
+            let status = (responseObj["status"] as? String)?.lowercased()
+            if type == "response.incomplete" || status == "incomplete" {
+                let reason = ((responseObj["incomplete_details"] as? [String: Any])?["reason"] as? String)?.lowercased()
+                if reason == "content_filter" {
+                    stopReason = "content_filter"
+                } else {
+                    stopReason = "max_tokens"
+                }
+            }
+            if let outputItems = responseObj["output"] as? [[String: Any]] {
+                var fallbackText = ""
+                var sawFunctionCall = false
+                for item in outputItems {
+                    let itemType = (item["type"] as? String)?.lowercased()
+                    if itemType == "function_call" || itemType == "custom_tool_call" {
+                        sawFunctionCall = true
+                    }
+                    if !hasContent, let parts = item["content"] as? [[String: Any]] {
+                        for part in parts {
+                            if (part["type"] as? String) == "output_text",
+                               let text = part["text"] as? String {
+                                fallbackText += text
+                            } else if (part["type"] as? String) == "refusal" {
+                                stopReason = "refusal"
+                            }
+                        }
+                    }
+                }
+                if !hasContent, !fallbackText.isEmpty {
+                    delta.content = fallbackText
+                } else if !hasContent, sawFunctionCall, stopReason == nil {
+                    stopReason = "tool_calls"
+                }
+            }
+            isFinished = true
+            streamTerminated = true
+            return delta
+
+        default:
+            return AIStreamDelta()
+        }
     }
 
     private mutating func decodeAnthropic(_ json: [String: Any], eventName: String?) -> AIStreamDelta {

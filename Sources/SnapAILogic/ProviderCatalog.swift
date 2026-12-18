@@ -464,6 +464,23 @@ package enum ProviderModelCatalog {
     }
 }
 
+package struct ProviderUserAgentPreset: Identifiable, Equatable {
+    package var title: String
+    package var value: String
+    package var id: String { title }
+
+    package static let presets: [ProviderUserAgentPreset] = [
+        ProviderUserAgentPreset(title: "系统默认", value: ""),
+        ProviderUserAgentPreset(title: "SnapAI 客户端", value: "SnapAI/2.6.1"),
+        ProviderUserAgentPreset(title: "Chrome 浏览器 (macOS)",
+                                value: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36"),
+        ProviderUserAgentPreset(title: "OpenAI Node SDK", value: "OpenAI/JS 4.104.0"),
+        ProviderUserAgentPreset(title: "OpenAI Python SDK", value: "OpenAI/Python 1.82.0"),
+        ProviderUserAgentPreset(title: "Anthropic SDK", value: "Anthropic/JS 0.52.0"),
+        ProviderUserAgentPreset(title: "curl", value: "curl/8.7.1")
+    ]
+}
+
 package struct ProviderEndpointPreview: Equatable, Sendable {
     package var normalizedBaseURL: String
     package var chatEndpointURL: String

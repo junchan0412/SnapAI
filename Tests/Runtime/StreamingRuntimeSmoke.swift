@@ -34,6 +34,7 @@ struct StreamingRuntimeSmoke {
             await testClientConfigurationAndFailureDelivery()
             await testUsageDeliveryAndCompatibility()
             await testGeminiNativeStreamingAndProviderOperations()
+            await testOpenAIResponsesAndCustomUserAgentRuntime()
             await testStreamIdleGapWithinRequestTimeout()
             await testPresentationScheduling()
             await testPresentationAccessibilityAndCatchUp()
@@ -339,6 +340,111 @@ struct StreamingRuntimeSmoke {
                   "keyless local provider omits empty Authorization header")
         } catch {
             check(false, "Ollama /api/tags fallback succeeds: \(error)")
+        }
+    }
+
+    @MainActor private static func testOpenAIResponsesAndCustomUserAgentRuntime() async {
+        let (client, settings, session) = fixtureClient()
+        defer { client.cancel(); session.invalidateAndCancel() }
+
+        let customUA = "SnapAI-Custom-Agent/2.6.1 (macOS)"
+        let provider = AIProvider(id: "openai-responses-fixture",
+                                  name: "OpenAI Responses",
+                                  apiProtocol: .openAI,
+                                  openAIAPIMode: .responses,
+                                  baseURL: "https://responses.snapai.test/v1",
+                                  customUserAgent: customUA,
+                                  apiKey: "sk-resp-key",
+                                  models: [AIModelEntry(name: "gpt-4.1", enabled: true)])
+        settings.providers = [provider]
+        settings.activeProviderID = provider.id
+        settings.activeModel = "gpt-4.1"
+
+        // 1) 流式请求命中 /v1/responses、携带自定义 UA、图文与多轮角色结构、reasoning 与 SSE usage
+        let responsesSSE = """
+        event: response.created
+        data: {"type":"response.created","response":{"id":"resp_123"}}
+
+        event: response.reasoning_summary_text.delta
+        data: {"type":"response.reasoning_summary_text.delta","delta":"正在推理"}
+
+        event: response.output_text.delta
+        data: {"type":"response.output_text.delta","delta":"你好 Responses"}
+
+        event: response.completed
+        data: {"type":"response.completed","response":{"id":"resp_123","status":"completed","usage":{"input_tokens":44,"output_tokens":19,"input_tokens_details":{"cached_tokens":10}}}}
+
+        """
+        StreamFixtureProtocol.store.reset([(200, responsesSSE)])
+        var thinking = ""
+        var output = ""
+        var completed = false
+        let action = AIAction(name: "推理", prompt: "{{text}}", thinkingMode: true, thinkingBudget: 2048)
+        client.stream(messages: [
+            ChatMessage(role: .system, content: "直接回答"),
+            ChatMessage(role: .user, content: "第一问"),
+            ChatMessage(role: .assistant, content: "第一答"),
+            ChatMessage(role: .user, content: "看图说话", imageData: Data([0x89, 0x50, 0x4E, 0x47]), imageMimeType: "image/png")
+        ], action: action, onToken: { output += $0 }, onThinking: { thinking += $0 }) { error in
+            check(error == nil, "OpenAI Responses stream finishes cleanly")
+            completed = true
+        }
+        await waitUntil("OpenAI Responses stream completes") { completed }
+        check(thinking == "正在推理" && output == "你好 Responses",
+              "OpenAI Responses stream decodes reasoning summary and output_text deltas")
+        check(client.latestUsage?.inputTokens == 44 && client.latestUsage?.outputTokens == 19 && client.latestUsage?.cachedInputTokens == 10,
+              "OpenAI Responses stream collects final input, output and cached token usage")
+        let streamReq = StreamFixtureProtocol.store.requests().first
+        check(streamReq?.url == "https://responses.snapai.test/v1/responses",
+              "OpenAI Responses stream targets /v1/responses")
+        check(streamReq?.headers["user-agent"] == customUA,
+              "OpenAI Responses stream sends provider custom User-Agent")
+        if let body = streamReq?.body,
+           let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any] {
+            let instructions = json["instructions"] as? String
+            let input = json["input"] as? [[String: Any]] ?? []
+            let assistantPartType = ((input.dropFirst().first?["content"] as? [[String: Any]])?.first?["type"] as? String)
+            let lastParts = (input.last?["content"] as? [[String: Any]]) ?? []
+            let imageURL = lastParts.first(where: { ($0["type"] as? String) == "input_image" })?["image_url"] as? String
+            let hasReasoning = (json["reasoning"] as? [String: Any])?["effort"] as? String == "medium"
+            let hasMaxOutputTokens = (json["max_output_tokens"] as? Int ?? 0) >= 16
+            let hasNoTemperatureWithReasoning = json["temperature"] == nil
+            check(instructions == "直接回答" && assistantPartType == "output_text" &&
+                  imageURL?.hasPrefix("data:image/png;base64,") == true &&
+                  hasReasoning && hasMaxOutputTokens && hasNoTemperatureWithReasoning,
+                  "OpenAI Responses body encodes instructions, multi-turn input/output_text, input_image, reasoning and max_output_tokens")
+        } else {
+            check(false, "OpenAI Responses stream body is valid JSON")
+        }
+
+        // 2) 连接测试在 Responses 模式下发 POST /v1/responses (max_output_tokens >= 16) 且带自定义 UA
+        StreamFixtureProtocol.store.reset([(200, #"{"id":"resp_test","status":"completed"}"#)])
+        do {
+            let res = try await client.testConnectionDetailed(model: "gpt-4.1", allowModelsFallback: false)
+            check(res.mode == .chatCompletion && res.testedModel == "gpt-4.1",
+                  "OpenAI Responses connection test succeeds against /responses")
+            let testReq = StreamFixtureProtocol.store.requests().first
+            check(testReq?.url == "https://responses.snapai.test/v1/responses" && testReq?.headers["user-agent"] == customUA,
+                  "OpenAI Responses connection test hits /v1/responses with custom User-Agent")
+            if let body = testReq?.body,
+               let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any] {
+                check((json["max_output_tokens"] as? Int) == 16 && (json["stream"] as? Bool) == false,
+                      "OpenAI Responses connection test uses max_output_tokens=16 and stream=false")
+            } else {
+                check(false, "OpenAI Responses connection test body is valid JSON")
+            }
+        } catch {
+            check(false, "OpenAI Responses connection test succeeds: \(error)")
+        }
+
+        // 3) listModels 同样携带自定义 UA
+        StreamFixtureProtocol.store.reset([(200, #"{"data":[{"id":"gpt-4.1"}]}"#)])
+        do {
+            let names = try await client.listModels()
+            check(names == ["gpt-4.1"] && StreamFixtureProtocol.store.requests().first?.headers["user-agent"] == customUA,
+                  "listModels sends provider custom User-Agent")
+        } catch {
+            check(false, "listModels with custom UA succeeds: \(error)")
         }
     }
 

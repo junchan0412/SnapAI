@@ -35,6 +35,7 @@ extension AppSettings {
             copy.baseURL = limitedImportedString(provider.baseURL.trimmingCharacters(in: .whitespacesAndNewlines),
                                                  maxLength: importedProviderBaseURLLimit,
                                                  fallback: "")
+            copy.customUserAgent = sanitizedCustomUserAgent(provider.customUserAgent)
             copy.apiKey = keyResolver(originalID.isEmpty ? copy.id : originalID)
             copy.models = sanitizedImportedModels(provider.models)
             copy.customHeaders = sanitizedImportedCustomHeaders(provider.customHeaders, preserveSensitiveValues: false)
@@ -77,6 +78,7 @@ extension AppSettings {
             copy.baseURL = limitedImportedString(provider.baseURL.trimmingCharacters(in: .whitespacesAndNewlines),
                                                  maxLength: importedProviderBaseURLLimit,
                                                  fallback: "")
+            copy.customUserAgent = sanitizedCustomUserAgent(provider.customUserAgent)
             copy.models = sanitizedImportedModels(provider.models)
             copy.customHeaders = sanitizedImportedCustomHeaders(provider.customHeaders, preserveSensitiveValues: true)
             copy.temperature = sanitizedImportedProviderTemperature(provider.temperature)
@@ -155,6 +157,16 @@ extension AppSettings {
                   seenNames.insert(name).inserted else { return nil }
             return AIModelEntry(name: name, enabled: model.enabled, metadata: model.metadata.sanitized)
         }
+    }
+
+    package static func sanitizedCustomUserAgent(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, AIProvider.customUserAgentValidationIssue(trimmed) == nil else {
+            return ""
+        }
+        return limitedImportedString(trimmed,
+                                     maxLength: AIProvider.maxCustomUserAgentLength,
+                                     fallback: "")
     }
 
     package static func sanitizedImportedCustomHeaders(_ headers: [ProviderCustomHeader],

@@ -1037,6 +1037,7 @@ testProviderCatalogPresetsModelGroupingAndRecommendations()
 testProviderCustomHeadersEncryptionSanitizationAndExportSafety()
 testGeminiStreamDecoderUsageAndErrorDiagnostics()
 testSettingsSectionRestoresIndependentProviderSidebar()
+testOpenAIResponsesModeAndCustomUserAgent()
 
     return failures
 }

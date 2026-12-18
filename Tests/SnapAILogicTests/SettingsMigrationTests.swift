@@ -2034,3 +2034,97 @@ func testSettingsSectionRestoresIndependentProviderSidebar() {
     expect(AutomationSettingsSectionSelection.resolve("服务商", fallback: .general) == .provider,
            "automation URL resolves 服务商 to provider section")
 }
+
+func testOpenAIResponsesModeAndCustomUserAgent() {
+    // 1) URL 规范化剥离 /responses，实时预览指向 /responses
+    expect(AIClient.normalizedBase("https://api.openai.com/v1/responses", proto: .openAI) == "https://api.openai.com/v1",
+           "normalizedBase strips pasted /responses suffix")
+    var provider = AIProvider.preset(.openAI)
+    provider.openAIAPIMode = .responses
+    provider.customUserAgent = "Mozilla/5.0 SnapAI-Test/2.6.1"
+    provider.apiKey = "sk-responses-test"
+    provider.models = [AIModelEntry(name: "gpt-4.1", enabled: true)]
+
+    let preview = AIClient.resolvedEndpointPreview(for: provider)
+    expect(preview.isValid && preview.chatEndpointURL == "https://api.openai.com/v1/responses",
+           "OpenAI Responses mode previews /responses endpoint")
+    expect(provider.protocolDisplayBadge == "OpenAI · Responses",
+           "OpenAI Responses mode exposes clear protocol badge")
+
+    // 2) Codable 与旧配置迁移兼容
+    do {
+        let encoded = try JSONEncoder().encode(provider)
+        let decoded = try JSONDecoder().decode(AIProvider.self, from: encoded)
+        expect(decoded.openAIAPIMode == .responses && decoded.customUserAgent == "Mozilla/5.0 SnapAI-Test/2.6.1",
+               "openAIAPIMode and customUserAgent round-trip through Codable")
+
+        let legacy = try JSONDecoder().decode(AIProvider.self, from: Data(#"{"id":"legacy","baseURL":"https://api.openai.com/v1"}"#.utf8))
+        expect(legacy.openAIAPIMode == .chatCompletions && legacy.customUserAgent.isEmpty,
+               "legacy OpenAI providers default to chatCompletions and system User-Agent")
+    } catch {
+        expect(false, "provider responses/UA Codable round-trip failed: \(error)")
+    }
+
+    // 3) 克隆与导入清洗校验 UA 安全性
+    let cloned = provider.duplicated(existingNames: ["OpenAI"])
+    expect(cloned.openAIAPIMode == .responses && cloned.customUserAgent == provider.customUserAgent,
+           "duplicating provider preserves Responses mode and custom UA")
+    expect(AIProvider.customUserAgentValidationIssue("Bad\r\nInjected: 1") != nil,
+           "CRLF in custom User-Agent is rejected")
+    expect(AIProvider.customUserAgentValidationIssue(String(repeating: "a", count: 301)) != nil,
+           "overly long custom User-Agent is rejected")
+    expect(AppSettings.sanitizedCustomUserAgent("Bad\r\nHeader") == "",
+           "sanitization drops malformed User-Agent with control characters")
+    expect(AppSettings.sanitizedCustomUserAgent("  SnapAI/2.6.1  ") == "SnapAI/2.6.1",
+           "sanitization trims valid custom User-Agent")
+
+    // 4) AIStreamDecoder 解析 OpenAI Responses SSE 事件与用量
+    var decoder = AIStreamDecoder(apiProtocol: .openAI, openAIAPIMode: .responses)
+    do {
+        let created = try decoder.decode(ServerSentEvent(name: "response.created", data: #"{"type":"response.created","response":{"id":"resp_1"}}"#))
+        expect(created.isEmpty && !decoder.isFinished, "response.created emits no content")
+
+        let thought = try decoder.decode(ServerSentEvent(name: "response.reasoning_summary_text.delta",
+                                                         data: #"{"type":"response.reasoning_summary_text.delta","delta":"先分析"}"#))
+        expect(thought.thinking == "先分析" && thought.content.isEmpty, "reasoning summary delta maps to thinking")
+
+        let text = try decoder.decode(ServerSentEvent(name: "response.output_text.delta",
+                                                      data: #"{"type":"response.output_text.delta","delta":"回答正文"}"#))
+        expect(text.content == "回答正文" && text.thinking.isEmpty, "output_text delta maps to content")
+
+        let done = try decoder.decode(ServerSentEvent(
+            name: "response.completed",
+            data: #"{"type":"response.completed","response":{"status":"completed","usage":{"input_tokens":80,"output_tokens":24,"input_tokens_details":{"cached_tokens":16}}}}"#
+        ))
+        expect(decoder.isFinished && decoder.streamTerminated, "response.completed terminates Responses stream")
+        expect(done.usage?.inputTokens == 80 && done.usage?.outputTokens == 24 && done.usage?.cachedInputTokens == 16 && done.usage?.isFinal == true,
+               "response.completed parses Responses usage including cached tokens")
+        try decoder.validateCompletion()
+    } catch {
+        expect(false, "valid OpenAI Responses stream should not throw: \(error)")
+    }
+
+    // 5) response.incomplete 与 response.failed 错误映射
+    var truncated = AIStreamDecoder(apiProtocol: .openAI, openAIAPIMode: .responses)
+    _ = try? truncated.decode(ServerSentEvent(name: nil, data: #"{"type":"response.output_text.delta","delta":"半截"}"#))
+    _ = try? truncated.decode(ServerSentEvent(name: nil, data: #"{"type":"response.incomplete","response":{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"}}}"#))
+    do {
+        try truncated.validateCompletion()
+        expect(false, "incomplete max_output_tokens must report outputLimitReached")
+    } catch let error as AIStreamDecodingError {
+        expect(error == .outputLimitReached, "Responses incomplete max_output_tokens maps to outputLimitReached")
+    } catch {
+        expect(false, "unexpected incomplete error: \(error)")
+    }
+
+    var failed = AIStreamDecoder(apiProtocol: .openAI, openAIAPIMode: .responses)
+    do {
+        _ = try failed.decode(ServerSentEvent(name: "response.failed",
+                                              data: #"{"type":"response.failed","response":{"error":{"message":"rate limited","code":"rate_limit_exceeded"}}}"#))
+        expect(false, "response.failed must throw streamError")
+    } catch let error as AIClient.AIError {
+        expect(error.localizedDescription.contains("rate limited"), "response.failed surfaces sanitized error message")
+    } catch {
+        expect(false, "unexpected response.failed error: \(error)")
+    }
+}
