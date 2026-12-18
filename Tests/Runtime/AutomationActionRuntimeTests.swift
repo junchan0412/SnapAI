@@ -271,14 +271,14 @@ func runAutomationActionRuntimeTests() async -> [String] {
     var disabledLocal = local
     disabledLocal.isEnabled = false
     var unreadyLocal = local
-    unreadyLocal.apiKey = ""
+    unreadyLocal.models = []
     for providers in [[provider], [provider, disabledLocal], [provider, unreadyLocal]] {
         settings.providers = providers
         StreamFixtureProtocol.store.reset([(200, content("cloud must not run"))])
         let cloudOnly = await execute()
         check(cloudOnly.status == "failed" && cloudOnly.error?.message.contains("发送到云端前需要确认") == true &&
               StreamFixtureProtocol.store.requests().isEmpty,
-              "privacy mode blocks cloud when local providers are absent, disabled or missing an API key")
+              "privacy mode blocks cloud when local providers are absent, disabled or missing enabled models")
     }
 
     do {

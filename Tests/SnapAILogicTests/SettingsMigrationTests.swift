@@ -1835,3 +1835,202 @@ func testAppIconPreferencesRoundTripThroughSettingsAndCloudPayload() {
     expect(target.appIconStyle == .sunset && target.appIconAppearance == .dark,
            "cloud payload applies app icon style and appearance")
 }
+
+func testProviderEndpointNormalizationAndPreview() {
+    expect(AIClient.normalizedBase("generativelanguage.googleapis.com", proto: .gemini) == "https://generativelanguage.googleapis.com/v1beta",
+           "gemini base URL defaults to /v1beta")
+    expect(AIClient.normalizedBase("https://generativelanguage.googleapis.com/v1beta/openai", proto: .openAI) == "https://generativelanguage.googleapis.com/v1beta/openai",
+           "gemini OpenAI-compatible path is not corrupted with /v1")
+    expect(AIClient.normalizedBase("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse", proto: .gemini) == "https://generativelanguage.googleapis.com/v1beta",
+           "gemini pasted method URL is normalized cleanly to base")
+    expect(AIClient.normalizedBase("https://gateway.example.com/custom-proxy#", proto: .openAI) == "https://gateway.example.com/custom-proxy",
+           "trailing # preserves exact base path without /v1")
+    expect(AIClient.normalizedBase("https://gateway.example.com/custom-proxy", proto: .openAI, preserveExact: true) == "https://gateway.example.com/custom-proxy",
+           "preserveExact keeps custom gateway path intact")
+
+    var gemini = AIProvider.preset(.gemini)
+    gemini.apiKey = "AIza-test-key"
+    gemini.models = [AIModelEntry(name: "gemini-2.5-flash", enabled: true)]
+    let geminiPreview = AIClient.resolvedEndpointPreview(for: gemini)
+    expect(geminiPreview.isValid && geminiPreview.chatEndpointURL == "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse",
+           "gemini endpoint preview builds exact streamGenerateContent URL")
+    expect(geminiPreview.modelsEndpointURL == "https://generativelanguage.googleapis.com/v1beta/models",
+           "gemini endpoint preview builds models URL")
+
+    var remoteHTTP = AIProvider(name: "Unsafe", apiProtocol: .openAI, baseURL: "http://example.com/v1", apiKey: "k")
+    let remotePreview = AIClient.resolvedEndpointPreview(for: remoteHTTP)
+    expect(!remotePreview.isValid && (remotePreview.validationMessage?.contains("HTTPS") == true),
+           "endpoint preview warns about insecure remote HTTP")
+    remoteHTTP.baseURL = "https://proxy.example.com/ai#"
+    let hashPreview = AIClient.resolvedEndpointPreview(for: remoteHTTP)
+    expect(hashPreview.isValid && hashPreview.usesExactPath && hashPreview.chatEndpointURL == "https://proxy.example.com/ai/chat/completions",
+           "endpoint preview reflects # exact-path mode")
+}
+
+func testProviderCatalogPresetsModelGroupingAndRecommendations() {
+    expect(AIProvider.Preset.allCases.count == 16, "ships 16 curated provider presets")
+    expect(ProviderCatalog.descriptors.count == AIProvider.Preset.allCases.count, "catalog covers every provider preset")
+
+    let gemini = AIProvider.preset(.gemini)
+    expect(gemini.apiProtocol == .gemini && gemini.baseURL == "https://generativelanguage.googleapis.com/v1beta",
+           "gemini preset uses native Gemini protocol and v1beta endpoint")
+    let openRouter = AIProvider.preset(.openRouter)
+    expect(openRouter.apiProtocol == .openAI && openRouter.baseURL == "https://openrouter.ai/api/v1",
+           "openRouter preset configures OpenRouter endpoint")
+    let siliconFlow = AIProvider.preset(.siliconFlow)
+    expect(siliconFlow.baseURL == "https://api.siliconflow.cn/v1", "siliconFlow preset sets endpoint")
+
+    let chinaPresets = ProviderCatalog.filteredDescriptors(category: .china, query: "")
+    expect(chinaPresets.contains { $0.preset == .deepseek } && chinaPresets.contains { $0.preset == .dashScope },
+           "category filtering returns Chinese cloud presets")
+    let searchMatches = ProviderCatalog.filteredDescriptors(category: nil, query: "谷歌 gemini")
+    expect(searchMatches.contains { $0.preset == .gemini }, "bilingual keyword search locates Gemini preset")
+
+    expect(ProviderCatalog.uniqueProviderName(base: "OpenAI", existingNames: ["OpenAI", "OpenAI 2"]) == "OpenAI 3",
+           "unique provider name increments suffix cleanly")
+
+    var source = AIProvider.preset(.openRouter)
+    source.apiKey = "sk-or-secret"
+    source.customHeaders = [ProviderCustomHeader(name: "X-Title", value: "SnapAI")]
+    let cloned = source.duplicated(existingNames: ["OpenRouter"])
+    expect(cloned.id != source.id && cloned.name == "OpenRouter 副本",
+           "duplicated provider receives a fresh ID and unique name")
+    expect(cloned.customHeaders.first?.id != source.customHeaders.first?.id && cloned.customHeaders.first?.value == "SnapAI",
+           "duplicated provider clones custom headers with fresh IDs")
+
+    var openAI = AIProvider.preset(.openAI)
+    openAI.models = [
+        AIModelEntry(name: "text-embedding-3-large", enabled: false),
+        AIModelEntry(name: "whisper-1", enabled: false),
+        AIModelEntry(name: "gpt-4.1", enabled: true),
+        AIModelEntry(name: "o4-mini", enabled: false),
+        AIModelEntry(name: "anthropic/claude-sonnet-4-6", enabled: false)
+    ]
+    let recommended = ProviderModelCatalog.recommendedModels(from: openAI.models.map(\.name), provider: openAI, limit: 3)
+    expect(recommended.contains("gpt-4.1") && recommended.contains("o4-mini") && !recommended.contains("whisper-1") && !recommended.contains("text-embedding-3-large"),
+           "model recommendations exclude non-chat embedding/audio models and prioritize flagship chat models")
+
+    let groups = ProviderModelCatalog.groupedModels(for: openAI, query: "", filter: .all)
+    expect(groups.contains { $0.name == "GPT" } && groups.contains { $0.name == "Claude" } && groups.last?.name == "辅助 / 嵌入与语音",
+           "model catalog groups models by family and puts auxiliary models last")
+
+    let reasoningOnly = ProviderModelCatalog.filteredModels(for: openAI, query: "", filter: .reasoning)
+    expect(reasoningOnly.contains { $0.name == "o4-mini" }, "reasoning filter matches reasoning-capable models")
+    expect(ProviderModelCatalog.formattedContextTokens(1_000_000) == "1M" && ProviderModelCatalog.formattedContextTokens(128_000) == "128K",
+           "context window formatting produces concise badges")
+}
+
+func testProviderCustomHeadersEncryptionSanitizationAndExportSafety() {
+    let validPublic = ProviderCustomHeader(name: "X-Title", value: "SnapAI")
+    let validSecret = ProviderCustomHeader(name: "X-Gateway-Token", value: "gw-top-secret-123456")
+    let forbidden = ProviderCustomHeader(name: "Host", value: "evil.test")
+    let crlf = ProviderCustomHeader(name: "X-Test", value: "a\r\nb")
+    expect(!validPublic.isSensitive && validPublic.isUsableForRequest, "benign custom header is usable and non-sensitive")
+    expect(validSecret.isSensitive && validSecret.isUsableForRequest, "token header is marked sensitive")
+    expect(forbidden.validationIssue != nil && !forbidden.isUsableForRequest, "forbidden transport headers are rejected")
+    expect(crlf.validationIssue != nil && !crlf.isUsableForRequest, "CRLF injection in custom headers is rejected")
+
+    let suite = "com.snapai.tests.headers.\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+
+    let settings = AppSettings()
+    settings.persistenceDefaults = defaults
+    let providerID = "hdr-provider-\(UUID().uuidString)"
+    let provider = AIProvider(id: providerID,
+                              name: "Gateway",
+                              apiProtocol: .openAI,
+                              baseURL: "https://gateway.example.com/v1",
+                              apiKey: "sk-main-secret-123456",
+                              models: [AIModelEntry(name: "gpt-4.1")],
+                              customHeaders: [validPublic, validSecret])
+    settings.providers = [provider]
+    settings.activeProviderID = providerID
+    settings.activeModel = "gpt-4.1"
+    defer { LocalSecretStore.deleteProviderSecrets(providerID: providerID) }
+
+    expect(settings.save(), "settings with custom headers save cleanly")
+    let rawDefaults = defaults.data(forKey: AppSettings.storeKey).map { String(decoding: $0, as: UTF8.self) } ?? ""
+    expect(rawDefaults.contains("SnapAI") && !rawDefaults.contains("gw-top-secret-123456") && !rawDefaults.contains("sk-main-secret-123456"),
+           "UserDefaults never stores plaintext API keys or sensitive custom header values")
+
+    let exported = settings.exportConfigurationData().map { String(decoding: $0, as: UTF8.self) } ?? ""
+    expect(exported.contains("X-Title") && !exported.contains("gw-top-secret-123456"),
+           "configuration export keeps benign headers and strips sensitive header values")
+
+    let cloudData = try? JSONEncoder().encode(CloudSettingsPayload(settings: settings))
+    let cloudText = cloudData.map { String(decoding: $0, as: UTF8.self) } ?? ""
+    expect(cloudText.contains("X-Title") && !cloudText.contains("gw-top-secret-123456"),
+           "iCloud payload keeps benign headers and never includes sensitive header values")
+
+    let reloaded = AppSettings.load(defaults: defaults)
+    let loadedHeader = reloaded.providers.first(where: { $0.id == providerID })?.customHeaders.first(where: { $0.id == validSecret.id })
+    expect(loadedHeader?.value == "gw-top-secret-123456",
+           "sensitive custom header values round-trip via LocalSecretStore on reload")
+
+    let sanitized = AppSettings.sanitizedImportedCustomHeaders([validPublic, validSecret, forbidden, crlf], preserveSensitiveValues: false)
+    expect(sanitized.count == 2 && sanitized[1].value.isEmpty,
+           "import sanitization drops invalid/forbidden headers and clears sensitive values")
+
+    LocalSecretStore.deleteProviderSecrets(providerID: providerID)
+    expect(LocalSecretStore.headerValue(providerID: providerID, headerID: validSecret.id).isEmpty,
+           "deleting provider secrets cleans up both API key and sensitive header secrets")
+}
+
+func testGeminiStreamDecoderUsageAndErrorDiagnostics() {
+    var decoder = AIStreamDecoder(apiProtocol: .gemini)
+    do {
+        let thoughtChunk = ServerSentEvent(
+            name: nil,
+            data: #"{"candidates":[{"content":{"parts":[{"text":"思考中","thought":true}]}}],"usageMetadata":{"promptTokenCount":120,"candidatesTokenCount":0,"thoughtsTokenCount":15}}"#
+        )
+        let d1 = try decoder.decode(thoughtChunk)
+        expect(d1.thinking == "思考中" && d1.content.isEmpty && d1.usage?.isFinal == false,
+               "gemini decoder routes thought parts to thinking and marks intermediate usage provisional")
+
+        let answerChunk = ServerSentEvent(
+            name: nil,
+            data: #"{"candidates":[{"content":{"parts":[{"text":"最终回答"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":120,"candidatesTokenCount":45,"thoughtsTokenCount":15,"cachedContentTokenCount":30}}"#
+        )
+        let d2 = try decoder.decode(answerChunk)
+        expect(d2.content == "最终回答" && decoder.isFinished,
+               "gemini decoder emits answer text and marks completion on STOP")
+        expect(d2.usage?.inputTokens == 120 && d2.usage?.outputTokens == 60 && d2.usage?.cachedInputTokens == 30 && d2.usage?.isFinal == true,
+               "gemini usage combines candidates and thoughts output tokens and preserves cache count")
+        try decoder.validateCompletion()
+    } catch {
+        expect(false, "gemini valid stream should not throw: \(error)")
+    }
+
+    var limited = AIStreamDecoder(apiProtocol: .gemini)
+    _ = try? limited.decode(ServerSentEvent(
+        name: nil,
+        data: #"{"candidates":[{"content":{"parts":[{"text":"截断"}]},"finishReason":"MAX_TOKENS"}]}"#
+    ))
+    do {
+        try limited.validateCompletion()
+        expect(false, "gemini MAX_TOKENS must fail completion with outputLimitReached")
+    } catch let error as AIStreamDecodingError {
+        expect(error == .outputLimitReached, "gemini MAX_TOKENS maps to outputLimitReached")
+    } catch {
+        expect(false, "unexpected gemini error: \(error)")
+    }
+
+    let provider = AIProvider.preset(.gemini)
+    let authDiag = ProviderConnectionErrorDiagnostic.classify(
+        AIClient.AIError.badResponse(401, "invalid x-goog-api-key=AIzaSySecretKey123456789012345"),
+        provider: provider
+    )
+    expect(authDiag.categoryTitle.contains("401") && !authDiag.sanitizedDetail.contains("AIzaSySecretKey"),
+           "connection diagnostics classify 401 and redact leaked Gemini keys")
+    let notFoundDiag = ProviderConnectionErrorDiagnostic.classify(AIClient.AIError.badResponse(404, "not found"), provider: provider)
+    expect(notFoundDiag.categoryTitle.contains("404") && notFoundDiag.suggestion.contains("保持完整路径"),
+           "connection diagnostics give actionable path guidance on 404")
+}
+
+func testSettingsSectionRestoresIndependentProviderSidebar() {
+    expect(SettingsSection.sidebarSections.contains(.provider), "provider workbench is a top-level sidebar destination")
+    expect(SettingsSection.provider.sidebarSection == .provider, "provider section no longer redirects to model section")
+    expect(AutomationSettingsSectionSelection.resolve("服务商", fallback: .general) == .provider,
+           "automation URL resolves 服务商 to provider section")
+}

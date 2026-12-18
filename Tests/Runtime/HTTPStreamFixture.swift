@@ -9,6 +9,7 @@ final class StreamFixtureStore: @unchecked Sendable {
     struct Observation {
         var url: String
         var authorization: String?
+        var headers: [String: String]
         var body: Data
     }
 
@@ -41,8 +42,13 @@ final class StreamFixtureStore: @unchecked Sendable {
         }
         lock.lock()
         defer { lock.unlock() }
+        var normalizedHeaders: [String: String] = [:]
+        for (key, value) in request.allHTTPHeaderFields ?? [:] {
+            normalizedHeaders[key.lowercased()] = value
+        }
         observations.append(Observation(url: request.url?.absoluteString ?? "",
                                         authorization: request.value(forHTTPHeaderField: "Authorization"),
+                                        headers: normalizedHeaders,
                                         body: body))
         return plans.isEmpty ? StreamFixturePlan(status: 500, chunks: [(0, "Unexpected fixture request")]) : plans.removeFirst()
     }

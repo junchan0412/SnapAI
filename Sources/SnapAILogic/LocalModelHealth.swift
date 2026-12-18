@@ -39,11 +39,11 @@ package struct LocalModelHealth: Equatable {
     package var apiKeyHint: String {
         switch serviceKind {
         case .ollama:
-            return "Ollama 通常可填写 ollama 作为占位 API Key"
+            return "Ollama 本地服务默认免 API Key，如启用了鉴权代理再填写"
         case .lmStudio:
-            return "LM Studio 通常可填写 lm-studio 作为占位 API Key"
+            return "LM Studio 本地服务默认免 API Key，如启用了鉴权再填写"
         case .localOpenAI:
-            return "若本地服务不校验密钥,可填写 local 作为占位 API Key"
+            return "本地服务默认免 API Key，如启用了鉴权再填写"
         }
     }
 
@@ -62,7 +62,9 @@ package struct LocalModelHealth: Equatable {
 
     package static func make(provider: AIProvider) -> LocalModelHealth? {
         guard provider.isLocalEndpoint else { return nil }
-        let base = AIClient.normalizedBase(provider.baseURL, proto: provider.apiProtocol)
+        let base = AIClient.normalizedBase(provider.baseURL,
+                                           proto: provider.apiProtocol,
+                                           preserveExact: provider.preserveExactBaseURL)
         let lowered = "\(provider.name) \(base)".lowercased()
         let kind: LocalModelServiceKind
         if lowered.contains("ollama") || lowered.contains(":11434") {

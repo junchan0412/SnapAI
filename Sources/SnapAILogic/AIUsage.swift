@@ -40,6 +40,19 @@ package struct AIUsage: Codable, Equatable, Sendable {
             usage = AIUsage(inputTokens: input.map { $0 + (cached ?? 0) + (created ?? 0) },
                             outputTokens: count(json["output_tokens"]),
                             cachedInputTokens: cached, cacheCreationInputTokens: created)
+        case .gemini:
+            let input = count(json["promptTokenCount"])
+            let candidates = count(json["candidatesTokenCount"])
+            let thoughts = count(json["thoughtsTokenCount"])
+            let output: Int?
+            if let candidates {
+                output = candidates + (thoughts ?? 0)
+            } else {
+                output = thoughts
+            }
+            usage = AIUsage(inputTokens: input,
+                            outputTokens: output,
+                            cachedInputTokens: count(json["cachedContentTokenCount"]))
         }
         return usage.inputTokens == nil && usage.outputTokens == nil ? nil : usage
     }

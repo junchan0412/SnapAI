@@ -524,7 +524,7 @@ func testAIRequestDiagnosticsReportsCandidateReasoningFit() {
     let summary = diagnostics.summaryText
     expect(summary.contains("1. Primary / fast-chat - 当前模型 · context 30/8000 tokens ok · image not-required · reasoning unsupported"),
            "candidate diagnostics expose reasoning-incompatible routes")
-    expect(summary.contains("2. Primary / deepseek-r1 - 推理任务优先 · context 30/8000 tokens ok · image not-required · reasoning supported"),
+    expect(summary.contains("2. Primary / deepseek-r1 - 推理任务优先 · context 30/64000 tokens ok · image not-required · reasoning supported"),
            "candidate diagnostics expose reasoning-capable routes")
 }
 
@@ -1905,13 +1905,13 @@ func testAIRouterProviderRequestReadiness() {
     expect(LocalModelHealth.make(provider: lmStudio)?.serviceKind == .lmStudio,
            "local model health recognizes LM Studio providers")
 
-    var localMissingKey = AIProvider.preset(.lmStudio)
-    localMissingKey.apiKey = ""
-    localMissingKey.models = [AIModelEntry(name: "local-chat")]
-    expect(AIRequestRouter.providerReadiness(localMissingKey) == .missingAPIKey,
-           "local providers still require an API key placeholder for the current client")
-    expect(AIRequestRouter.providerRecoverySuggestion(localMissingKey).contains("lm-studio"),
-           "local provider recovery suggests an LM Studio placeholder API key")
+    var localWithoutKey = AIProvider.preset(.lmStudio)
+    localWithoutKey.apiKey = ""
+    localWithoutKey.models = [AIModelEntry(name: "local-chat")]
+    expect(AIRequestRouter.providerReadiness(localWithoutKey) == .ready,
+           "local loopback providers work without a placeholder API key")
+    expect(LocalModelHealth.make(provider: localWithoutKey)?.apiKeyHint.contains("免 API Key") == true,
+           "local provider health clarifies that API keys are optional for local endpoints")
 
     var localNoModels = AIProvider.preset(.ollama)
     localNoModels.models = [AIModelEntry(name: "llama3.1", enabled: false)]

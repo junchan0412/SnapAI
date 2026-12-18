@@ -40,7 +40,7 @@ extension AppDelegate {
     }
 
     func openAISettingsFromResult() {
-        showSettings(section: .model)
+        showSettings(section: .provider)
     }
 
     @objc func replaceResultFromMenu(_ sender: Any?) {

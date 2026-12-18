@@ -49,6 +49,7 @@ PrivacyFilter.swift
 PrivacyHistoryTag.swift
 PrivacySubmissionPreview.swift
 Provider.swift
+ProviderCatalog.swift
 QuickInputImageSubmission.swift
 RequestSession.swift
 RequestUsage.swift

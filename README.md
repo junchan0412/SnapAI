@@ -2,19 +2,19 @@
 
 SnapAI 是一个 macOS 菜单栏 AI 助手。你可以在支持取词的应用中选中文字,用全局快捷键提问、翻译、润色、总结或解释代码;也可以直接打开快捷提问面板输入文本、粘贴图片或截图。
 
-![SnapAI 2.5 命令面板](docs/screenshots/snapai-commands-light.png)
+![SnapAI 2.6 AI 服务商工作台](docs/screenshots/snapai-provider-light.png)
 
-## 当前版本 2.5.0
+## 当前版本 2.6.0
 
-- **从命令面板搜索全部历史**。按 ⌘K 输入关键词，回车执行选中的命令，⌘↩ 将关键词带到「历史与会话」。按 ⌘1–4 切换全部、动作、模型和最近记录。
-- **复用筛选**。按 ⌘F 搜索历史，按动作、模型、标签或收藏状态缩小范围。书签菜单可以保存筛选，或复制包含搜索词和条件的链接。
-- **保留未发送的内容**。外部提问链接与当前草稿或附件冲突时，SnapAI 会保留原稿并提示如何继续。
-- **新图标**。一前一后两个对话气泡代表提问与回复。极光、曜石、翡翠、落日四套配色均有浅色和深色版本，可在「通用与隐私」切换。
+- **独立 AI 服务商工作台**。左侧服务商列表支持搜索、状态筛选、拖拽调整回退优先级、一键全检与快速开关；右侧提供 API Key 安全显隐/粘贴、实时最终请求 URL 预览（支持「保持原路径」或尾部 `#`）、延迟测活与分类错误诊断。
+- **Google Gemini 原生协议与 16 家预设商店**。原生支持 Gemini 流式输出、思考链、视觉输入与用量统计；内置 OpenAI、Anthropic、Gemini、DeepSeek、OpenRouter、Groq、xAI、硅基流动、Kimi、智谱 GLM、阿里云百炼、火山引擎豆包、Ollama、LM Studio、Apple 本机模型等可搜索预设。
+- **精选模型与家族目录弹窗**。详情页清晰呈现已启用模型及视觉/推理/上下文能力徽章；目录弹窗支持按系列分组、能力筛选、批量勾选与「一键启用推荐模型」。
+- **自定义请求头与本地免密增强**。支持加密保存敏感自定义 HTTP 请求头（不进入导出与 iCloud）、一键克隆服务商、Ollama `/api/tags` 回退与本机回环免占位 Key，服务商上限提升至 32。
 
-见 [2.5.0 发布说明](docs/releases/RELEASE_NOTES_2.5.0.md) 和 [2.4.0 发布说明](docs/releases/RELEASE_NOTES_2.4.0.md)。
+见 [2.6.0 发布说明](docs/releases/RELEASE_NOTES_2.6.0.md) 和 [2.5.0 发布说明](docs/releases/RELEASE_NOTES_2.5.0.md)。
 开发资料从 [文档索引](docs/README.md) 进入；上一轮工程检查见 [项目报告](docs/reports/PROJECT_HEALTH_2026-10-25.md)，后续安排见 [路线图](docs/roadmap/ROADMAP_2026-10-25.md)。历次版本记录见 [归档索引](docs/archive/README.md)。
 
-![SnapAI 历史记录](docs/screenshots/snapai-history-light.png)
+![SnapAI 模型与路由](docs/screenshots/snapai-model-light.png)
 
 截图使用演示数据。
 

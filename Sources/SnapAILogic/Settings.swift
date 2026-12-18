@@ -39,7 +39,8 @@ package final class AppSettings: ObservableObject, Codable {
     package static let importedContextProfileLimit = 24
     package static let importedContextNameLimit = 80
     package static let importedContextContentLimit = 40_000
-    package static let importedProviderLimit = 12
+    package static let importedProviderLimit = 32
+    package static let importedCustomHeaderLimit = 24
     package static let importedProviderNameLimit = 80
     package static let importedProviderBaseURLLimit = 500
     package static let importedModelLimit = 200

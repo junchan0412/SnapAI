@@ -24,6 +24,24 @@ package enum LocalSecretStore {
         store.delete(providerID: providerID)
     }
 
+    package static func headerSecretKey(providerID: String, headerID: String) -> String {
+        "header::\(providerID)::\(headerID)"
+    }
+
+    package static func headerValue(providerID: String, headerID: String) -> String {
+        store.apiKey(for: headerSecretKey(providerID: providerID, headerID: headerID))
+    }
+
+    @discardableResult
+    package static func setHeaderValue(_ value: String, providerID: String, headerID: String) -> Bool {
+        store.setAPIKey(value, for: headerSecretKey(providerID: providerID, headerID: headerID))
+    }
+
+    @discardableResult
+    package static func deleteProviderSecrets(providerID: String) -> Bool {
+        store.deleteProviderSecrets(providerID: providerID)
+    }
+
     package static func diagnosticSummary() -> String {
         store.diagnosticSummary()
     }
@@ -81,6 +99,25 @@ package enum LocalSecretStore {
             do {
                 var envelope = try loadEnvelope()
                 envelope.providers.removeValue(forKey: providerKey)
+                try writeEnvelope(envelope)
+                return true
+            } catch {
+                return false
+            }
+        }
+
+        @discardableResult
+        package func deleteProviderSecrets(providerID: String) -> Bool {
+            guard let providerKey = normalizedProviderID(providerID) else { return false }
+            let headerPrefix = "header::\(providerKey)::"
+            Self.accessLock.lock()
+            defer { Self.accessLock.unlock() }
+            do {
+                var envelope = try loadEnvelope()
+                envelope.providers.removeValue(forKey: providerKey)
+                for key in envelope.providers.keys where key.hasPrefix(headerPrefix) {
+                    envelope.providers.removeValue(forKey: key)
+                }
                 try writeEnvelope(envelope)
                 return true
             } catch {

@@ -33,6 +33,7 @@ struct StreamingRuntimeSmoke {
             await testClientCancellationAndRestart()
             await testClientConfigurationAndFailureDelivery()
             await testUsageDeliveryAndCompatibility()
+            await testGeminiNativeStreamingAndProviderOperations()
             await testStreamIdleGapWithinRequestTimeout()
             await testPresentationScheduling()
             await testPresentationAccessibilityAndCatchUp()
@@ -221,6 +222,123 @@ struct StreamingRuntimeSmoke {
                 check(!done && client.latestUsage?.isComplete == false,
                       "cancelled Anthropic output does not invent a final output count")
             }
+        }
+    }
+
+    @MainActor private static func testGeminiNativeStreamingAndProviderOperations() async {
+        let (client, settings, session) = fixtureClient()
+        defer { client.cancel(); session.invalidateAndCancel() }
+
+        // 1) Google Gemini 原生流式 + 思考 + 视觉 + 自定义请求头 + usage
+        var gemini = AIProvider(id: "gemini-fixture",
+                                name: "Google Gemini",
+                                apiProtocol: .gemini,
+                                baseURL: "https://generativelanguage.googleapis.com/v1beta",
+                                apiKey: "AIza-fixture-key",
+                                models: [AIModelEntry(name: "gemini-2.5-flash", enabled: true)],
+                                customHeaders: [
+                                    ProviderCustomHeader(name: "X-Custom-Tenant", value: "snapai-test"),
+                                    ProviderCustomHeader(name: "X-Gateway-Token", value: "gw-secret-token")
+                                ])
+        settings.providers = [gemini]
+        settings.activeProviderID = gemini.id
+        settings.activeModel = "gemini-2.5-flash"
+
+        let geminiStream = """
+        data: {"candidates":[{"content":{"parts":[{"text":"推演","thought":true}]}}],"usageMetadata":{"promptTokenCount":18,"candidatesTokenCount":0,"thoughtsTokenCount":6}}
+
+        data: {"candidates":[{"content":{"parts":[{"text":"你好 Gemini"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":18,"candidatesTokenCount":12,"thoughtsTokenCount":6,"cachedContentTokenCount":4}}
+
+        """
+        StreamFixtureProtocol.store.reset([(200, geminiStream)])
+        var thinking = ""
+        var output = ""
+        var completed = false
+        let action = AIAction(name: "思考", prompt: "{{text}}", thinkingMode: true, thinkingBudget: 2048)
+        client.stream(messages: [
+            ChatMessage(role: .system, content: "保持简洁"),
+            ChatMessage(role: .user, content: "描述图片", imageData: Data([0x89, 0x50, 0x4E, 0x47]), imageMimeType: "image/png")
+        ], action: action, onToken: { output += $0 }, onThinking: { thinking += $0 }) { error in
+            check(error == nil, "Gemini native stream completes without error")
+            completed = true
+        }
+        await waitUntil("Gemini native stream completes") { completed }
+        check(thinking == "推演" && output == "你好 Gemini", "Gemini native stream separates thoughts and text")
+        check(client.latestUsage?.inputTokens == 18 && client.latestUsage?.outputTokens == 18 && client.latestUsage?.cachedInputTokens == 4,
+              "Gemini native stream collects prompt, candidate, thought and cached token counts")
+        let geminiReq = StreamFixtureProtocol.store.requests().first
+        check(geminiReq?.url == "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse",
+              "Gemini stream hits :streamGenerateContent?alt=sse")
+        check(geminiReq?.headers["x-goog-api-key"] == "AIza-fixture-key" &&
+              geminiReq?.headers["x-custom-tenant"] == "snapai-test" &&
+              geminiReq?.headers["x-gateway-token"] == "gw-secret-token",
+              "Gemini stream attaches x-goog-api-key and custom headers")
+        if let body = geminiReq?.body,
+           let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any] {
+            let hasSystem = ((json["systemInstruction"] as? [String: Any])?["parts"] as? [[String: Any]])?.first?["text"] as? String == "保持简洁"
+            let genCfg = json["generationConfig"] as? [String: Any]
+            let thinkCfg = genCfg?["thinkingConfig"] as? [String: Any]
+            check(hasSystem && (thinkCfg?["includeThoughts"] as? Bool) == true,
+                  "Gemini request payload includes systemInstruction and thinkingConfig")
+        } else {
+            check(false, "Gemini request body is valid JSON")
+        }
+
+        // 2) Gemini listModels 过滤非 generateContent 模型并去除 models/ 前缀
+        let geminiModelsJSON = """
+        {"models":[
+            {"name":"models/gemini-2.5-pro","supportedGenerationMethods":["generateContent"]},
+            {"name":"models/text-embedding-004","supportedGenerationMethods":["embedContent"]},
+            {"name":"models/gemini-2.5-flash","supportedGenerationMethods":["generateContent","countTokens"]}
+        ]}
+        """
+        StreamFixtureProtocol.store.reset([(200, geminiModelsJSON)])
+        do {
+            let models = try await client.listModels()
+            check(models == ["gemini-2.5-flash", "gemini-2.5-pro"],
+                  "Gemini listModels strips models/ prefix and filters to generateContent models")
+        } catch {
+            check(false, "Gemini listModels succeeds: \(error)")
+        }
+
+        // 3) 无启用模型时连接测试自动回退到 /models 鉴权探测并记录耗时
+        gemini.models = []
+        settings.providers = [gemini]
+        settings.activeModel = ""
+        StreamFixtureProtocol.store.reset([(200, geminiModelsJSON)])
+        do {
+            let result = try await client.testConnectionDetailed(model: nil, allowModelsFallback: true)
+            check(result.mode == .modelsEndpoint && result.discoveredModelCount == 2 && result.latencyMilliseconds >= 1,
+                  "testConnectionDetailed falls back to /models when no model is enabled yet")
+        } catch {
+            check(false, "testConnectionDetailed models fallback succeeds: \(error)")
+        }
+
+        // 4) 本地 Ollama 免 API Key 且在 /v1/models 不可用时自动兼容 /api/tags
+        let ollama = AIProvider(id: "ollama-fixture",
+                                name: "Ollama 本地",
+                                apiProtocol: .openAI,
+                                baseURL: "http://localhost:11434/v1",
+                                apiKey: "",
+                                models: [])
+        settings.providers = [ollama]
+        settings.activeProviderID = ollama.id
+        settings.activeModel = ""
+        StreamFixtureProtocol.store.reset([
+            (404, #"{"error":"not found"}"#),
+            (200, #"{"models":[{"name":"qwen3:14b"},{"name":"llama3.2:latest"}]}"#)
+        ])
+        do {
+            let localModels = try await client.listModels()
+            check(localModels == ["llama3.2:latest", "qwen3:14b"],
+                  "local Ollama provider lists models without API key and falls back to /api/tags")
+            let urls = StreamFixtureProtocol.store.requests().map(\.url)
+            check(urls == ["http://localhost:11434/v1/models", "http://localhost:11434/api/tags"],
+                  "Ollama model fetch falls back cleanly from /v1/models to /api/tags")
+            check(StreamFixtureProtocol.store.requests().first?.authorization == nil,
+                  "keyless local provider omits empty Authorization header")
+        } catch {
+            check(false, "Ollama /api/tags fallback succeeds: \(error)")
         }
     }
 

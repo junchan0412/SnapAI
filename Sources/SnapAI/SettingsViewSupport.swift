@@ -19,46 +19,93 @@ final class PermissionState: ObservableObject {
     }
 }
 
-/// 负责为某个供应商拉取可用模型列表。
+struct ModelFetchOutcome: Equatable {
+    let providerID: String
+    let totalCount: Int
+    let addedCount: Int
+    let hadEnabledModelsBefore: Bool
+}
+
+/// 负责为各服务商并发拉取可用模型列表（支持独立取消与过期响应防护）。
 @MainActor
 final class ModelLoader: ObservableObject {
-    @Published var loadingProviderID: String?
+    @Published var loadingProviderIDs: Set<String> = []
     @Published var errors: [String: String] = [:]
+    @Published var lastFetchCounts: [String: Int] = [:]
 
-    func isLoading(_ providerID: String) -> Bool { loadingProviderID == providerID }
+    private var tasks: [String: Task<Void, Never>] = [:]
+    private var generations: [String: UInt64] = [:]
 
-    func load(providerID: String, settings: AppSettings, onChange: @escaping () -> Void) {
-        guard loadingProviderID == nil else { return }
-        guard let idx = settings.providers.firstIndex(where: { $0.id == providerID }) else { return }
-        loadingProviderID = providerID
+    func isLoading(_ providerID: String) -> Bool { loadingProviderIDs.contains(providerID) }
+
+    func load(providerID: String,
+              settings: AppSettings,
+              onChange: @escaping () -> Void,
+              onComplete: ((ModelFetchOutcome) -> Void)? = nil) {
+        guard let provider = settings.providers.first(where: { $0.id == providerID }) else { return }
+        let existingNames = Set(provider.models.map(\.name))
+        let hadEnabled = !provider.enabledModelNames.isEmpty
+
+        cancel(for: providerID)
+        let generation = (generations[providerID] ?? 0) &+ 1
+        generations[providerID] = generation
+        loadingProviderIDs.insert(providerID)
         errors[providerID] = nil
 
         let probe = AppSettings()
-        probe.providers = [settings.providers[idx]]
-        probe.activeProviderID = settings.providers[idx].id
+        probe.providers = [provider]
+        probe.activeProviderID = provider.id
+        probe.activeModel = provider.enabledModelNames.first ?? ""
         let client = AIClient(settings: probe)
 
-        Task {
+        tasks[providerID] = Task { [weak self] in
             do {
-                let list = try await client.listModels()
-                if let i = settings.providers.firstIndex(where: { $0.id == providerID }) {
-                    settings.providers[i].mergeModels(list)
+                let names = try await client.listModels()
+                guard let self, !Task.isCancelled, self.generations[providerID] == generation else { return }
+                if let index = settings.providers.firstIndex(where: { $0.id == providerID }) {
+                    settings.providers[index].mergeModels(names)
                     settings.normalizeActive()
                     settings.save()
                     onChange()
                 }
+                let addedCount = names.filter { !existingNames.contains($0) }.count
+                self.lastFetchCounts[providerID] = names.count
+                self.loadingProviderIDs.remove(providerID)
+                self.tasks[providerID] = nil
+                onComplete?(ModelFetchOutcome(providerID: providerID,
+                                              totalCount: names.count,
+                                              addedCount: addedCount,
+                                              hadEnabledModelsBefore: hadEnabled))
             } catch {
+                guard let self, !Task.isCancelled, self.generations[providerID] == generation else { return }
                 self.errors[providerID] = SensitiveTextSanitizer.sanitizedMessage(error.localizedDescription)
+                self.loadingProviderIDs.remove(providerID)
+                self.tasks[providerID] = nil
             }
-            self.loadingProviderID = nil
         }
+    }
+
+    func cancel(for providerID: String) {
+        generations[providerID] = (generations[providerID] ?? 0) &+ 1
+        tasks[providerID]?.cancel()
+        tasks[providerID] = nil
+        loadingProviderIDs.remove(providerID)
+    }
+
+    func cancelAll() {
+        for id in Array(tasks.keys) {
+            cancel(for: id)
+        }
+    }
+
+    func clearError(for providerID: String) {
+        errors[providerID] = nil
     }
 }
 
 /// 设置界面的本地 UI 状态。
 @MainActor
 final class AISettingsUI: ObservableObject {
-    @Published var expandedProviderID: String?
     @Published var expandedActionID: String?
     @Published var newModelName: String = ""
     @Published var hotKeyError: String?
@@ -77,7 +124,7 @@ final class AISettingsUI: ObservableObject {
 @MainActor
 final class SettingsNavigationModel: ObservableObject {
     @Published private(set) var selectedSection: SettingsSection = .model
-    @Published private(set) var scrollToProvidersToken = 0
+    @Published var selectedProviderID: String?
     private(set) var history: HistoryWindowModel?
     private let settings: AppSettings
 
@@ -91,42 +138,90 @@ final class SettingsNavigationModel: ObservableObject {
         } else {
             history = nil
         }
-        if section == .provider {
-            selectedSection = .model
-            scrollToProvidersToken &+= 1
-        } else {
-            selectedSection = section
+        selectedSection = section
+    }
+
+    func openProvider(_ providerID: String? = nil) {
+        if let providerID {
+            selectedProviderID = providerID
         }
+        select(.provider)
     }
 }
 
-/// 供应商连接测试状态
+/// 服务商连接测试状态（支持并发测活、指定测试模型、一键全检、延迟记录与单条取消）。
 @MainActor
 final class ConnectionTester: ObservableObject {
-    @Published var testingProviderID: String?
-    @Published var results: [String: Result<Void, Error>] = [:]
+    @Published var testingProviderIDs: Set<String> = []
+    @Published var results: [String: Result<ProviderConnectionTestResult, Error>] = [:]
+    @Published var lastTestedAt: [String: Date] = [:]
 
-    func isTesting(_ id: String) -> Bool { testingProviderID == id }
+    private var tasks: [String: Task<Void, Never>] = [:]
+    private var generations: [String: UInt64] = [:]
 
-    func test(providerID: String, settings: AppSettings) {
-        guard testingProviderID == nil,
-              let idx = settings.providers.firstIndex(where: { $0.id == providerID }) else { return }
-        testingProviderID = providerID
+    var isTestingAny: Bool { !testingProviderIDs.isEmpty }
+
+    func isTesting(_ id: String) -> Bool { testingProviderIDs.contains(id) }
+
+    func test(providerID: String, model: String? = nil, settings: AppSettings) {
+        guard let provider = settings.providers.first(where: { $0.id == providerID }) else { return }
+        test(provider: provider, model: model, settings: settings)
+    }
+
+    func test(provider: AIProvider, model: String? = nil, settings: AppSettings) {
+        let providerID = provider.id
+        cancel(providerID: providerID)
+        let generation = (generations[providerID] ?? 0) &+ 1
+        generations[providerID] = generation
+        testingProviderIDs.insert(providerID)
         results[providerID] = nil
+
         let probe = AppSettings()
-        probe.providers = [settings.providers[idx]]
-        probe.activeProviderID = settings.providers[idx].id
-        probe.activeModel = settings.providers[idx].enabledModelNames.first ?? ""
+        probe.providers = [provider]
+        probe.activeProviderID = provider.id
+        let chosenModel = model?.trimmingCharacters(in: .whitespacesAndNewlines)
+        probe.activeModel = (chosenModel?.isEmpty == false ? chosenModel! : provider.enabledModelNames.first) ?? ""
         let client = AIClient(settings: probe)
-        Task {
+
+        tasks[providerID] = Task { [weak self] in
             do {
-                try await client.testConnection()
-                self.results[providerID] = .success(())
+                let outcome = try await client.testConnectionDetailed(model: chosenModel, allowModelsFallback: true)
+                guard let self, !Task.isCancelled, self.generations[providerID] == generation else { return }
+                self.results[providerID] = .success(outcome)
+                self.lastTestedAt[providerID] = Date()
             } catch {
+                guard let self, !Task.isCancelled, self.generations[providerID] == generation else { return }
                 self.results[providerID] = .failure(error)
+                self.lastTestedAt[providerID] = Date()
             }
-            self.testingProviderID = nil
+            guard let self, self.generations[providerID] == generation else { return }
+            self.testingProviderIDs.remove(providerID)
+            self.tasks[providerID] = nil
         }
+    }
+
+    func testAllEnabled(settings: AppSettings) {
+        for provider in settings.providers where provider.isEnabled {
+            test(provider: provider, settings: settings)
+        }
+    }
+
+    func cancel(providerID: String) {
+        generations[providerID] = (generations[providerID] ?? 0) &+ 1
+        tasks[providerID]?.cancel()
+        tasks[providerID] = nil
+        testingProviderIDs.remove(providerID)
+    }
+
+    func cancelAll() {
+        for id in Array(tasks.keys) {
+            cancel(providerID: id)
+        }
+    }
+
+    func clearResult(for providerID: String) {
+        results[providerID] = nil
+        lastTestedAt[providerID] = nil
     }
 }
 
@@ -139,6 +234,8 @@ enum SettingsCommitPolicy {
 struct SettingsSidebarRow: View {
     let section: SettingsSection
     var isSelected: Bool = false
+    var badgeText: String? = nil
+    var badgeTone: Color = .secondary
 
     var body: some View {
         HStack(spacing: 10) {
@@ -150,6 +247,14 @@ struct SettingsSidebarRow: View {
                 .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
                 .lineLimit(1)
             Spacer(minLength: 0)
+            if let badgeText, !badgeText.isEmpty {
+                Text(badgeText)
+                    .font(.system(size: 10, weight: .semibold, design: .rounded))
+                    .foregroundStyle(isSelected ? Color.white : badgeTone)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1.5)
+                    .background(isSelected ? Color.white.opacity(0.22) : badgeTone.opacity(0.12), in: Capsule())
+            }
         }
         .padding(.vertical, 5)
         .contentShape(Rectangle())

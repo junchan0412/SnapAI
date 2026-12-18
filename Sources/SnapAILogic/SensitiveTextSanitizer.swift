@@ -50,9 +50,9 @@ package enum SensitiveTextSanitizer {
         let replacements: [(String, String)] = [
             (#"(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?-----END [A-Z0-9 ]*PRIVATE KEY-----"#, "[REDACTED_PRIVATE_KEY]"),
             (#"(?i)\b(authorization\s*[:=]\s*(?:bearer|basic|token)\s+)[^\s"',}]+"#, "$1[REDACTED]"),
-            (#"(?i)([?&](?:x-api-key|api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|client[_-]?secret|token|secret|password)=)[^&#\s]+"#, "$1[REDACTED]"),
-            (#"(?i)\b(x-api-key|api[_-]?key|access[_-]?token|refresh[_-]?token|token|secret|password)\s*[:=]\s*["']?[^"'\s,}&]{6,}"#, "$1=[REDACTED]"),
-            (#"(?i)"(x-api-key|api[_-]?key|access[_-]?token|refresh[_-]?token|token|secret|password)"\s*:\s*"[^"]{6,}""#, "\"$1\":\"[REDACTED]\""),
+            (#"(?i)([?&](?:x-goog-api-key|x-api-key|api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|client[_-]?secret|token|secret|password)=)[^&#\s]+"#, "$1[REDACTED]"),
+            (#"(?i)\b(x-goog-api-key|x-api-key|api[_-]?key|access[_-]?token|refresh[_-]?token|token|secret|password)\s*[:=]\s*["']?[^"'\s,}&]{6,}"#, "$1=[REDACTED]"),
+            (#"(?i)"(x-goog-api-key|x-api-key|api[_-]?key|access[_-]?token|refresh[_-]?token|token|secret|password)"\s*:\s*"[^"]{6,}""#, "\"$1\":\"[REDACTED]\""),
             (#"\beyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\b"#, "[REDACTED_JWT]"),
             (#"(?i)\bsk-[A-Za-z0-9_\-]{12,}"#, "[REDACTED_KEY]"),
             (#"\bghp_[A-Za-z0-9_]{20,}\b"#, "[REDACTED_KEY]"),

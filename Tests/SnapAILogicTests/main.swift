@@ -1032,6 +1032,11 @@ testHistoryWindowRefreshPolicyDebouncesQueriesAndRejectsStaleResults()
 testResultPersistenceAndWriteBackCoordinator()
 testWriteBackSourceValidationRejectsStaleConfirmation()
 testAppIconPreferencesRoundTripThroughSettingsAndCloudPayload()
+testProviderEndpointNormalizationAndPreview()
+testProviderCatalogPresetsModelGroupingAndRecommendations()
+testProviderCustomHeadersEncryptionSanitizationAndExportSafety()
+testGeminiStreamDecoderUsageAndErrorDiagnostics()
+testSettingsSectionRestoresIndependentProviderSidebar()
 
     return failures
 }

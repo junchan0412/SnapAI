@@ -550,6 +550,24 @@ private final class AppRuntimeSmokeDelegate: NSObject, NSApplicationDelegate {
         check(!target.moveItem(["com.snapai.settings-action:a", "com.snapai.settings-action:b"]), "multi-item external drags are rejected")
         check(settings.actions.map(\.id) == ["a", "b", "c"] && commits == 2,
               "same-item and stale drags do not change or commit the collection")
+
+        settings.providers = [
+            AIProvider(id: "p1", name: "OpenAI", apiProtocol: .openAI, baseURL: "https://api.openai.com/v1"),
+            AIProvider(id: "p2", name: "Anthropic", apiProtocol: .anthropic, baseURL: "https://api.anthropic.com/v1"),
+            AIProvider(id: "p3", name: "Google Gemini", apiProtocol: .gemini, baseURL: "https://generativelanguage.googleapis.com/v1beta")
+        ]
+        var providerCommits = 0
+        let providerTarget = SettingsReorderDropModifier(id: "p3",
+                                                         items: Binding(get: { settings.providers }, set: { settings.providers = $0 }),
+                                                         contentType: .snapAISettingsProvider,
+                                                         commit: { providerCommits += 1; _ = settings.save() })
+        check(providerTarget.moveItem(["com.snapai.settings-provider:p1"]), "a valid provider drag is accepted")
+        check(settings.providers.map(\.id) == ["p2", "p3", "p1"] && providerCommits == 1,
+              "dragging a provider reorders fallback priority and commits once")
+        let navigation = SettingsNavigationModel(settings: settings)
+        navigation.openProvider("p3")
+        check(navigation.selectedSection == .provider && navigation.selectedProviderID == "p3",
+              "opening a specific provider switches to the independent provider workbench and selects it")
     }
 
     private func testEscapeOwnership() async {

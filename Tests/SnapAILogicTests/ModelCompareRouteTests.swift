@@ -27,10 +27,10 @@ func testModelCompareRoutesRespectPrivacyAndImageCapabilities() {
     let privateRoutes = ModelCompare.eligibleRoutes(settings: settings, action: AIAction(), messages: messages)
     expect(privateRoutes.count == 2 && privateRoutes.allSatisfy(\.isLocalEndpoint),
            "privacy comparison never silently includes a cloud route")
-    settings.providers[1].apiKey = ""
+    settings.providers[1].isEnabled = false
     let noPrivateRoutes = ModelCompare.eligibleRoutes(settings: settings, action: AIAction(), messages: messages)
     expect(noPrivateRoutes.isEmpty, "privacy comparison refuses cloud fallback when all local routes are unavailable")
-    settings.providers[1].apiKey = local.apiKey
+    settings.providers[1].isEnabled = true
 
     settings.privacyPreviewEnabled = false
     settings.redactionEnabled = false

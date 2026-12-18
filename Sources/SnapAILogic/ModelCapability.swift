@@ -113,19 +113,19 @@ package enum ModelCapabilityRegistry {
         let haystack = "\(provider) \(model)"
 
         let fast = containsAny(haystack, [
-            "mini", "flash", "haiku", "lite", "turbo", "nano", "instant", "small", "chat"
+            "mini", "flash", "haiku", "lite", "turbo", "nano", "instant", "small", "chat", "air"
         ])
         let economical = fast || containsAny(haystack, [
             "cheap", "economy", "low-cost"
         ])
         let reasoning = containsAny(haystack, [
-            "reason", "reasoner", "thinking", "r1", "o1", "o3", "o4", "qwen3"
+            "reason", "reasoner", "thinking", "r1", "o1", "o3", "o4", "qwen3", "qwq", "glm-z1", "gemini-2.5", "claude-sonnet-4", "claude-opus-4", "claude-3-7"
         ])
         let vision = containsAny(haystack, [
-            "vision", "gpt-4o", "omni", "gemini", "claude", "sonnet", "opus", "haiku"
+            "vision", "gpt-4o", "gpt-4.1", "gpt-5", "omni", "gemini", "claude", "sonnet", "opus", "haiku", "vl", "glm-4v", "pixtral"
         ])
         let code = containsAny(haystack, [
-            "code", "coder", "codestral", "deepseek", "qwen", "claude", "sonnet", "opus"
+            "code", "coder", "codestral", "deepseek", "qwen", "claude", "sonnet", "opus", "gpt-4.1", "gpt-5", "gemini-2.5"
         ])
 
         return ModelCapability(
@@ -147,11 +147,12 @@ package enum ModelCapabilityRegistry {
         if model.contains("64k") { return 64_000 }
         if model.contains("32k") { return 32_000 }
         if model.contains("16k") { return 16_000 }
-        if containsAny(model, ["claude", "sonnet", "opus"]) { return 200_000 }
-        if model.contains("gemini") { return 1_000_000 }
-        if model.contains("gpt-4o") || model.contains("o1") || model.contains("o3") || model.contains("o4") {
+        if containsAny(model, ["gpt-4.1", "gemini"]) { return 1_000_000 }
+        if containsAny(model, ["claude", "sonnet", "opus", "o3", "o4", "gpt-5"]) { return 200_000 }
+        if containsAny(model, ["gpt-4o", "o1", "grok-3", "kimi", "glm-4", "qwen-max", "qwen-plus", "qwen2.5", "qwen3"]) {
             return 128_000
         }
+        if model.contains("deepseek") { return 64_000 }
         return 8_000
     }
 

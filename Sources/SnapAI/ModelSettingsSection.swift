@@ -11,34 +11,33 @@ struct ModelSettingsSection: View {
     let commit: () -> Void
     let applyCommit: (SettingsCommitPolicy) -> Void
 
+    private var readyProviderCount: Int {
+        settings.providers.filter(AIRequestRouter.isProviderRequestReady).count
+    }
+
+    private var totalEnabledModelCount: Int {
+        settings.providers.filter(\.isEnabled).reduce(0) { $0 + $1.enabledModelNames.count }
+    }
+
+    private var providerWarningSummary: String? {
+        let issues = settings.providers.filter { $0.isEnabled && !AIRequestRouter.isProviderRequestReady($0) }
+        guard !issues.isEmpty else { return nil }
+        return issues.prefix(2).map {
+            "\($0.name.isEmpty ? "未命名服务商" : $0.name)：\(AIRequestRouter.providerReadiness($0).displayText)"
+        }.joined(separator: "；")
+    }
+
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: SnapAIUI.looseSpacing) {
-                    aiOverviewCard
-
-                    ProviderSettingsSection(settings: settings,
-                                            ui: ui,
-                                            modelLoader: modelLoader,
-                                            tester: tester,
-                                            onChange: onChange,
-                                            commit: commit,
-                                            applyCommit: applyCommit,
-                                            embedded: true)
-                        .id("providers-section")
-
-                    usageCard
-                }
-                .padding(SnapAIUI.edgePadding)
-                .frame(maxWidth: .infinity, alignment: .leading)
+        ScrollView {
+            VStack(alignment: .leading, spacing: SnapAIUI.looseSpacing) {
+                aiOverviewCard
+                providerOverviewCard
+                usageCard
             }
-            .snapAIScrollEdge()
-            .onChange(of: navigation.scrollToProvidersToken) {
-                withAnimation(.easeOut(duration: 0.18)) {
-                    proxy.scrollTo("providers-section", anchor: .top)
-                }
-            }
+            .padding(SnapAIUI.edgePadding)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .snapAIScrollEdge()
     }
 
     private var aiOverviewCard: some View {
@@ -125,7 +124,7 @@ struct ModelSettingsSection: View {
 
             SnapAISettingRow(
                 title: "请求失败时自动尝试备用模型",
-                subtitle: "当首选服务超时或报错时，平滑切换到其他可用供应商。",
+                subtitle: "当首选服务超时或报错时，按「AI 服务商」中的顺序平滑切换。",
                 icon: "arrow.triangle.2.circlepath",
                 iconTint: .green
             ) {
@@ -139,11 +138,83 @@ struct ModelSettingsSection: View {
         }
     }
 
+    private var providerOverviewCard: some View {
+        SnapAISectionGroup("已接入的 AI 服务商", subtitle: "在独立工作台管理密钥、端点、连通性测活与模型目录") {
+            Button {
+                navigation.openProvider(settings.activeProvider?.id)
+            } label: {
+                Label("管理服务商", systemImage: "arrow.right")
+            }
+            .buttonStyle(SnapAISecondaryButtonStyle(compact: true))
+        } content: {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 8) {
+                            Label("\(readyProviderCount)/\(settings.providers.count) 服务商就绪",
+                                  systemImage: readyProviderCount == settings.providers.count && !settings.providers.isEmpty
+                                    ? "checkmark.circle.fill" : "exclamationmark.circle")
+                                .font(SnapAIUI.Typography.bodyText.weight(.semibold))
+                                .foregroundStyle(readyProviderCount == settings.providers.count && !settings.providers.isEmpty
+                                                 ? SnapAIUI.StatusColor.success : SnapAIUI.StatusColor.warning)
+                            Text("·").foregroundStyle(.tertiary)
+                            Text("\(totalEnabledModelCount) 个已启用模型")
+                                .font(SnapAIUI.Typography.metaText)
+                                .foregroundStyle(.secondary)
+                        }
+                        if let warning = providerWarningSummary {
+                            Text("待完善：\(warning)")
+                                .font(SnapAIUI.Typography.metaText)
+                                .foregroundStyle(SnapAIUI.StatusColor.warning)
+                                .lineLimit(2)
+                        } else {
+                            Text("支持 OpenAI 兼容、Anthropic 原生、Google Gemini 原生及本机模型。")
+                                .font(SnapAIUI.Typography.metaText)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer()
+                }
+
+                if !settings.providers.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(settings.providers.prefix(8)) { provider in
+                                let readiness = AIRequestRouter.providerReadiness(provider)
+                                Button {
+                                    navigation.openProvider(provider.id)
+                                } label: {
+                                    HStack(spacing: 7) {
+                                        ProviderIconView(provider: provider,
+                                                         size: 20,
+                                                         allowsWebsiteRequest: !settings.prefersLocalModelRoutes)
+                                        Text(provider.name)
+                                            .font(.system(size: 12, weight: .medium))
+                                            .lineLimit(1)
+                                        Circle()
+                                            .fill(!provider.isEnabled ? Color.secondary.opacity(0.5)
+                                                  : (readiness.isReady ? SnapAIUI.StatusColor.success : SnapAIUI.StatusColor.warning))
+                                            .frame(width: 6, height: 6)
+                                    }
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 5.5)
+                                    .snapAIGlassCard(radius: 8)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(14)
+        }
+    }
+
     private var currentModelDetailText: String {
         guard !settings.switchableEntries.isEmpty else {
-            return "请在下方展开或添加供应商，填写 API Key 并启用模型。"
+            return "请前往左侧「AI 服务商」配置密钥并启用模型。"
         }
-        let provider = settings.activeProvider?.name ?? "未选择供应商"
+        let provider = settings.activeProvider?.name ?? "未选择服务商"
         let endpoint = settings.activeProvider?.displayHost ?? "默认端点"
         return "\(provider) · \(endpoint)"
     }
@@ -166,7 +237,7 @@ struct ModelSettingsSection: View {
                 }
             }
         } label: {
-            menuLabel(settings.activeProvider?.name ?? "选择供应商")
+            menuLabel(settings.activeProvider?.name ?? "选择服务商")
         }
         .buttonStyle(SnapAISecondaryButtonStyle(compact: true))
     }
@@ -204,7 +275,7 @@ struct ModelSettingsSection: View {
                                                 hasImage: false,
                                                 routingTextCharacterCount: max(sampleText.count, 1_200))
         guard let first = routes.first else {
-            return "当前无可用路由，请检查下方供应商与模型启用状态。"
+            return "当前无可用路由，请前往「AI 服务商」检查密钥与模型启用状态。"
         }
         if settings.autoRouteEnabled {
             return "当前策略（\(settings.routingPreference.rawValue)）优先路由至 \(first.diagnosticProviderName) / \(first.diagnosticModelName)"

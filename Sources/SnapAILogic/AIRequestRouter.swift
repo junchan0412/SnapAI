@@ -268,23 +268,28 @@ package enum AIRequestRouter {
             guard !provider.enabledModelNames.isEmpty else { return .noEnabledModels }
             return AppleOnDeviceModel.availability().isAvailable ? .ready : .invalidBaseURL
         }
-        // 注意:仅判空 trim,发送时由 Settings.apiKey 统一 trim,此处不改写存储。
-        guard !provider.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            return .missingAPIKey
-        }
-        guard !provider.enabledModelNames.isEmpty else { return .noEnabledModels }
-
-        let normalizedBase = AIClient.normalizedBase(provider.baseURL, proto: provider.apiProtocol)
+        // 本机回环端点（Ollama / LM Studio 等）免强制 API Key；云端服务必须提供非空 Key。
+        let normalizedBase = AIClient.normalizedBase(provider.baseURL,
+                                                     proto: provider.apiProtocol,
+                                                     preserveExact: provider.preserveExactBaseURL)
         guard let url = URL(string: normalizedBase),
               let scheme = url.scheme?.lowercased(),
               let host = url.host,
               !host.isEmpty else {
             return .invalidBaseURL
         }
-        if scheme == "http" {
-            return isLocalHTTPHost(host) ? .ready : .remoteHTTP
+        if scheme == "http" && !isLocalHTTPHost(host) {
+            return .remoteHTTP
         }
-        return scheme == "https" ? .ready : .invalidBaseURL
+        guard scheme == "http" || scheme == "https" else {
+            return .invalidBaseURL
+        }
+        if !isLocalHTTPHost(host),
+           provider.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return .missingAPIKey
+        }
+        guard !provider.enabledModelNames.isEmpty else { return .noEnabledModels }
+        return .ready
     }
 
     package static func providerRecoverySuggestion(_ provider: AIProvider) -> String {

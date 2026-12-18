@@ -53,9 +53,11 @@ struct SettingsView: View {
             .background(SnapAIVisualEffect(material: .underWindowBackground).allowsHitTesting(false).ignoresSafeArea())
         }
         .navigationSplitViewStyle(.balanced)
-        .frame(minWidth: 840, idealWidth: 980, minHeight: 600, idealHeight: 680)
+        .frame(minWidth: 920, idealWidth: 1040, minHeight: 620, idealHeight: 700)
         .onDisappear {
             flushDeferredSave()
+            modelLoader.cancelAll()
+            tester.cancelAll()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
             flushDeferredSave()
@@ -126,8 +128,9 @@ struct SettingsView: View {
 
     @ViewBuilder
     private var settingsContentSurface: some View {
+        let usesFullWidth = navigation.selectedSection == .history || navigation.selectedSection == .provider
         selectedSectionContent
-            .frame(maxWidth: navigation.selectedSection == .history ? .infinity : 880,
+            .frame(maxWidth: usesFullWidth ? .infinity : 880,
                    maxHeight: .infinity, alignment: .topLeading)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
@@ -135,8 +138,10 @@ struct SettingsView: View {
     @ViewBuilder
     private var selectedSectionContent: some View {
         switch navigation.selectedSection.sidebarSection {
-        case .model, .provider:
+        case .model:
             aiTab
+        case .provider:
+            providerTab
         case .actions:
             actionsTab
         case .history:
@@ -160,6 +165,17 @@ struct SettingsView: View {
                              onChange: onChange,
                              commit: commit,
                              applyCommit: applyCommit)
+    }
+
+    private var providerTab: some View {
+        ProviderSettingsSection(settings: settings,
+                                navigation: navigation,
+                                ui: ui,
+                                modelLoader: modelLoader,
+                                tester: tester,
+                                onChange: onChange,
+                                commit: commit,
+                                applyCommit: applyCommit)
     }
 
     private var actionsTab: some View {

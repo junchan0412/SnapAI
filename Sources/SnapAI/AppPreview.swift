@@ -31,16 +31,53 @@ final class AppPreviewDelegate: NSObject, NSApplicationDelegate {
         NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         applyPreviewIcon(defaultIsDark: dark)
         let surface = arguments.drop(while: { $0 != "--preview" }).dropFirst().first ?? "settings"
-        settings.providers = [AIProvider(id: "preview-provider", name: "OpenAI", baseURL: "http://127.0.0.1:9/v1",
-                                         apiKey: "preview-only", models: [AIModelEntry(name: "gpt-4.1")])]
-        if surface == "provider" {
-            settings.providers.append(AIProvider(id: "preview-anthropic", name: "Anthropic", apiProtocol: .anthropic,
-                                                  baseURL: "http://127.0.0.1:9/v1", apiKey: "preview-only",
-                                                  models: [AIModelEntry(name: "claude-sonnet-4-6")]))
-            settings.providers.append(AIProvider(id: "preview-local", name: "本地模型", baseURL: "http://127.0.0.1:9/v1",
-                                                  models: [AIModelEntry(name: "qwen3")]))
+        settings.providers = [
+            AIProvider(id: "preview-provider",
+                       name: "OpenAI",
+                       apiProtocol: .openAI,
+                       baseURL: "https://api.openai.com/v1",
+                       presetID: AIProvider.Preset.openAI.rawValue,
+                       apiKey: "preview-only",
+                       models: [
+                           AIModelEntry(name: "gpt-4.1", enabled: true),
+                           AIModelEntry(name: "gpt-4.1-mini", enabled: true),
+                           AIModelEntry(name: "o4-mini", enabled: false)
+                       ])
+        ]
+        if surface == "provider" || surface == "model" || surface == "settings" {
+            settings.providers.append(AIProvider(id: "preview-anthropic",
+                                                 name: "Anthropic",
+                                                 apiProtocol: .anthropic,
+                                                 baseURL: "https://api.anthropic.com/v1",
+                                                 presetID: AIProvider.Preset.anthropic.rawValue,
+                                                 apiKey: "preview-only",
+                                                 models: [
+                                                     AIModelEntry(name: "claude-sonnet-4-6", enabled: true),
+                                                     AIModelEntry(name: "claude-haiku-4-5", enabled: true)
+                                                 ]))
+            settings.providers.append(AIProvider(id: "preview-gemini",
+                                                 name: "Google Gemini",
+                                                 apiProtocol: .gemini,
+                                                 baseURL: "https://generativelanguage.googleapis.com/v1beta",
+                                                 presetID: AIProvider.Preset.gemini.rawValue,
+                                                 apiKey: "preview-only",
+                                                 models: [
+                                                     AIModelEntry(name: "gemini-2.5-pro", enabled: true),
+                                                     AIModelEntry(name: "gemini-2.5-flash", enabled: true)
+                                                 ]))
+            settings.providers.append(AIProvider(id: "preview-local",
+                                                 name: "Ollama 本地",
+                                                 apiProtocol: .openAI,
+                                                 baseURL: "http://localhost:11434/v1",
+                                                 presetID: AIProvider.Preset.ollama.rawValue,
+                                                 apiKey: "",
+                                                 models: [AIModelEntry(name: "qwen3:14b", enabled: true)]))
         }
-        settings.secretStoreCache = ["preview-provider": "preview-only"]
+        settings.secretStoreCache = [
+            "preview-provider": "preview-only",
+            "preview-anthropic": "preview-only",
+            "preview-gemini": "preview-only"
+        ]
         settings.activeProviderID = "preview-provider"
         settings.activeModel = "gpt-4.1"
         settings.typewriterSpeed = .off
@@ -82,7 +119,7 @@ final class AppPreviewDelegate: NSObject, NSApplicationDelegate {
                 size = NSSize(width: 480, height: 480)
             case "quick": size = NSSize(width: 500, height: 148)
             case "commands": size = NSSize(width: 500, height: 340)
-            default: size = NSSize(width: 840, height: 600)
+            default: size = NSSize(width: 920, height: 620)
             }
             window.setContentSize(size)
         }

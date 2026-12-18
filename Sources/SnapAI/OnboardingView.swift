@@ -77,7 +77,7 @@ struct OnboardingView: View {
             setupRow(
                 step: "1",
                 title: "连接 AI 模型服务",
-                detail: "支持 OpenAI、Anthropic、DeepSeek 及 Ollama / LM Studio 本地模型。",
+                detail: "支持 OpenAI、Anthropic、Google Gemini、DeepSeek 及 Ollama / LM Studio 本机模型。",
                 ready: isAIConfigurationReady
             ) {
                 Button(isAIConfigurationReady ? "已就绪 · 管理" : "去配置模型", action: openSettings)

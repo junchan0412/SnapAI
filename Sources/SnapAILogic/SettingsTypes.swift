@@ -5,7 +5,32 @@ import Foundation
 package enum APIProtocol: String, Codable, CaseIterable, Identifiable {
     case openAI = "OpenAI 兼容"
     case anthropic = "Anthropic 原生"
+    case gemini = "Google Gemini 原生"
     package var id: String { rawValue }
+
+    package var shortLabel: String {
+        switch self {
+        case .openAI: return "OpenAI"
+        case .anthropic: return "Anthropic"
+        case .gemini: return "Gemini"
+        }
+    }
+
+    package var defaultBaseURLPlaceholder: String {
+        switch self {
+        case .openAI: return "https://api.openai.com/v1 或 http://localhost:11434/v1"
+        case .anthropic: return "https://api.anthropic.com/v1"
+        case .gemini: return "https://generativelanguage.googleapis.com/v1beta"
+        }
+    }
+
+    package var defaultAPIKeyPlaceholder: String {
+        switch self {
+        case .openAI: return "sk-…"
+        case .anthropic: return "sk-ant-…"
+        case .gemini: return "AIza…"
+        }
+    }
 }
 
 /// 应用图标主题风格

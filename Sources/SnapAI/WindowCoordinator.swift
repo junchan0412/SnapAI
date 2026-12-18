@@ -86,8 +86,8 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
         window.isOpaque = false
         window.backgroundColor = .clear
         window.delegate = self
-        window.setContentSize(NSSize(width: 980, height: 680))
-        window.minSize = NSSize(width: 840, height: 600)
+        window.setContentSize(NSSize(width: 1040, height: 700))
+        window.minSize = NSSize(width: 920, height: 620)
         applySettingsWindowPinnedState(to: window)
         window.center()
         settingsWindow = window

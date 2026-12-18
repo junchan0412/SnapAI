@@ -34,6 +34,22 @@ extension AppSettings {
             } else {
                 writeFailures += 1
             }
+
+            for j in providers[i].customHeaders.indices where providers[i].customHeaders[j].isSensitive {
+                let headerID = providers[i].customHeaders[j].id
+                let cacheKey = LocalSecretStore.headerSecretKey(providerID: providers[i].id, headerID: headerID)
+                if providers[i].customHeaders[j].value.isEmpty {
+                    let stored = LocalSecretStore.headerValue(providerID: providers[i].id, headerID: headerID)
+                    providers[i].customHeaders[j].value = stored
+                    secretStoreCache[cacheKey] = stored
+                } else if LocalSecretStore.setHeaderValue(providers[i].customHeaders[j].value,
+                                                          providerID: providers[i].id,
+                                                          headerID: headerID) {
+                    secretStoreCache[cacheKey] = providers[i].customHeaders[j].value
+                } else {
+                    writeFailures += 1
+                }
+            }
         }
         updateSecretStoreStatus(writeFailures: writeFailures)
     }
@@ -47,10 +63,35 @@ extension AppSettings {
 
         var writeFailures = 0
         var didWriteSecrets = false
-        for provider in providers where secretStoreCache[provider.id] != provider.apiKey {
+        var activeSecretKeys = Set<String>()
+        for provider in providers {
+            activeSecretKeys.insert(provider.id)
+            if secretStoreCache[provider.id] != provider.apiKey {
+                didWriteSecrets = true
+                if LocalSecretStore.setAPIKey(provider.apiKey, for: provider.id) {
+                    secretStoreCache[provider.id] = provider.apiKey
+                } else {
+                    writeFailures += 1
+                }
+            }
+            for header in provider.customHeaders where header.isSensitive {
+                let cacheKey = LocalSecretStore.headerSecretKey(providerID: provider.id, headerID: header.id)
+                activeSecretKeys.insert(cacheKey)
+                if secretStoreCache[cacheKey] != header.value {
+                    didWriteSecrets = true
+                    if LocalSecretStore.setHeaderValue(header.value, providerID: provider.id, headerID: header.id) {
+                        secretStoreCache[cacheKey] = header.value
+                    } else {
+                        writeFailures += 1
+                    }
+                }
+            }
+        }
+        // 清理已删除或已改为非敏感的自定义请求头密钥，避免孤儿密文残留。
+        for staleKey in Array(secretStoreCache.keys) where staleKey.hasPrefix("header::") && !activeSecretKeys.contains(staleKey) {
             didWriteSecrets = true
-            if LocalSecretStore.setAPIKey(provider.apiKey, for: provider.id) {
-                secretStoreCache[provider.id] = provider.apiKey
+            if LocalSecretStore.delete(providerID: staleKey) {
+                secretStoreCache.removeValue(forKey: staleKey)
             } else {
                 writeFailures += 1
             }

@@ -161,6 +161,15 @@ package struct AIStreamDecoder {
                 delta.usage = AIUsage.parse(usage, apiProtocol: .anthropic)
                 delta.usage?.isFinal = stopReason != nil
             }
+        case .gemini:
+            if let message = AIClient.geminiStreamErrorMessage(from: json) {
+                throw AIClient.AIError.streamError(message)
+            }
+            delta = decodeGemini(json)
+            if let usage = json["usageMetadata"] as? [String: Any] {
+                delta.usage = AIUsage.parse(usage, apiProtocol: .gemini)
+                delta.usage?.isFinal = isFinished
+            }
         }
         if !hasContent, !delta.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             hasContent = true
@@ -215,5 +224,50 @@ package struct AIStreamDecoder {
             break
         }
         return AIStreamDelta()
+    }
+
+    private mutating func decodeGemini(_ json: [String: Any]) -> AIStreamDelta {
+        if let promptFeedback = json["promptFeedback"] as? [String: Any],
+           let blockReason = promptFeedback["blockReason"] as? String,
+           !blockReason.isEmpty {
+            stopReason = "content_filter"
+            isFinished = true
+            return AIStreamDelta()
+        }
+        guard let candidates = json["candidates"] as? [[String: Any]],
+              let candidate = candidates.first else {
+            return AIStreamDelta()
+        }
+        var content = ""
+        var thinking = ""
+        if let contentObj = candidate["content"] as? [String: Any],
+           let parts = contentObj["parts"] as? [[String: Any]] {
+            for part in parts {
+                if let text = part["text"] as? String, !text.isEmpty {
+                    if (part["thought"] as? Bool) == true {
+                        thinking += text
+                    } else {
+                        content += text
+                    }
+                } else if part["functionCall"] != nil {
+                    stopReason = "tool_calls"
+                }
+            }
+        }
+        if let reason = candidate["finishReason"] as? String, !reason.isEmpty, reason != "FINISH_REASON_UNSPECIFIED" {
+            switch reason.uppercased() {
+            case "STOP":
+                isFinished = true
+            case "MAX_TOKENS":
+                stopReason = "max_tokens"
+                isFinished = true
+            case "SAFETY", "RECITATION", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "IMAGE_SAFETY":
+                stopReason = "content_filter"
+                isFinished = true
+            default:
+                isFinished = true
+            }
+        }
+        return AIStreamDelta(content: content, thinking: thinking)
     }
 }

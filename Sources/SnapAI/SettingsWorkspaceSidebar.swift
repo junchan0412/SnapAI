@@ -31,6 +31,7 @@ struct SettingsWorkspaceSidebar: View {
             )) {
                 Section("核心配置") {
                     sidebarRow(.model)
+                    sidebarRow(.provider)
                     sidebarRow(.actions)
                 }
                 Section("记录与系统") {
@@ -55,7 +56,7 @@ struct SettingsWorkspaceSidebar: View {
                             .font(.system(size: 12, weight: .medium))
                             .lineLimit(1)
                             .truncationMode(.middle)
-                        Text(modelName.isEmpty ? "在「模型与服务」中添加" : (providerName ?? "就绪"))
+                        Text(modelName.isEmpty ? "在「AI 服务商」中配置" : (providerName ?? "就绪"))
                             .font(.system(size: 10.5))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -79,7 +80,18 @@ struct SettingsWorkspaceSidebar: View {
     }
 
     private func sidebarRow(_ section: SettingsSection) -> some View {
-        SettingsSidebarRow(section: section, isSelected: selection.sidebarSection == section)
+        let badge: (String?, Color) = {
+            guard section == .provider else { return (nil, .secondary) }
+            let total = settings.providers.count
+            let ready = settings.providers.filter(AIRequestRouter.isProviderRequestReady).count
+            guard total > 0 else { return ("0", SnapAIUI.StatusColor.warning) }
+            let tone = ready == total ? SnapAIUI.StatusColor.success : SnapAIUI.StatusColor.warning
+            return ("\(ready)/\(total)", tone)
+        }()
+        return SettingsSidebarRow(section: section,
+                                  isSelected: selection.sidebarSection == section,
+                                  badgeText: badge.0,
+                                  badgeTone: badge.1)
             .tag(section)
     }
 }

@@ -31,12 +31,13 @@ extension AppSettings {
             copy.id = uniqueImportedID(provider.id, seenIDs: &seenProviderIDs)
             copy.name = limitedImportedString(provider.name.trimmingCharacters(in: .whitespacesAndNewlines),
                                               maxLength: importedProviderNameLimit,
-                                              fallback: "新供应商")
+                                              fallback: "新服务商")
             copy.baseURL = limitedImportedString(provider.baseURL.trimmingCharacters(in: .whitespacesAndNewlines),
                                                  maxLength: importedProviderBaseURLLimit,
                                                  fallback: "")
             copy.apiKey = keyResolver(originalID.isEmpty ? copy.id : originalID)
             copy.models = sanitizedImportedModels(provider.models)
+            copy.customHeaders = sanitizedImportedCustomHeaders(provider.customHeaders, preserveSensitiveValues: false)
             copy.temperature = sanitizedImportedProviderTemperature(provider.temperature)
             copy.maxTokens = sanitizedImportedMaxTokens(provider.maxTokens)
             copy.requestTimeout = sanitizedImportedRequestTimeout(provider.requestTimeout)
@@ -72,11 +73,12 @@ extension AppSettings {
             }
             copy.name = limitedImportedString(provider.name.trimmingCharacters(in: .whitespacesAndNewlines),
                                               maxLength: importedProviderNameLimit,
-                                              fallback: "新供应商")
+                                              fallback: "新服务商")
             copy.baseURL = limitedImportedString(provider.baseURL.trimmingCharacters(in: .whitespacesAndNewlines),
                                                  maxLength: importedProviderBaseURLLimit,
                                                  fallback: "")
             copy.models = sanitizedImportedModels(provider.models)
+            copy.customHeaders = sanitizedImportedCustomHeaders(provider.customHeaders, preserveSensitiveValues: true)
             copy.temperature = sanitizedImportedProviderTemperature(provider.temperature)
             copy.maxTokens = sanitizedImportedMaxTokens(provider.maxTokens)
             copy.requestTimeout = sanitizedImportedRequestTimeout(provider.requestTimeout)
@@ -152,6 +154,29 @@ extension AppSettings {
             guard !name.isEmpty,
                   seenNames.insert(name).inserted else { return nil }
             return AIModelEntry(name: name, enabled: model.enabled, metadata: model.metadata.sanitized)
+        }
+    }
+
+    package static func sanitizedImportedCustomHeaders(_ headers: [ProviderCustomHeader],
+                                                       preserveSensitiveValues: Bool) -> [ProviderCustomHeader] {
+        var seenIDs = Set<String>()
+        return headers.prefix(importedCustomHeaderLimit).compactMap { header in
+            let safeName = limitedImportedString(header.name.trimmingCharacters(in: .whitespacesAndNewlines),
+                                                 maxLength: ProviderCustomHeader.maxNameLength,
+                                                 fallback: "")
+            guard !safeName.isEmpty else { return nil }
+            let rawValue = limitedImportedString(header.value.trimmingCharacters(in: .whitespacesAndNewlines),
+                                                 maxLength: ProviderCustomHeader.maxValueLength,
+                                                 fallback: "")
+            let safeValue = (!preserveSensitiveValues && ProviderCustomHeader.isSensitiveHeaderName(safeName))
+                ? ""
+                : rawValue
+            let candidate = ProviderCustomHeader(id: uniqueImportedID(header.id, seenIDs: &seenIDs),
+                                                 name: safeName,
+                                                 value: safeValue,
+                                                 isEnabled: header.isEnabled)
+            guard candidate.validationIssue == nil else { return nil }
+            return candidate
         }
     }
 

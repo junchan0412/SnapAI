@@ -69,7 +69,9 @@ final class ProviderIconLibrary: ObservableObject {
     func websiteImage(_ website: URL, allowsNetwork: Bool = true) async -> NSImage? {
         let key = website.absoluteString
         if let cached = images[key] { return cached }
-        guard allowsNetwork, ProcessInfo.processInfo.environment["SNAPAI_LOGIC_TESTS"] != "1" else { return nil }
+        guard allowsNetwork,
+              ProcessInfo.processInfo.environment["SNAPAI_LOGIC_TESTS"] != "1",
+              !ProcessInfo.processInfo.arguments.contains("--preview") else { return nil }
         if let task = downloads[website] { return await task.value }
         if let failed = failedDownloads[website], Date().timeIntervalSince(failed) < 60 { return nil }
         let task = Task<NSImage?, Never> {
@@ -119,6 +121,57 @@ final class ProviderIconLibrary: ObservableObject {
     }
 }
 
+struct ProviderBrandBadgeView: View {
+    let descriptor: ProviderPresetDescriptor
+    var size: CGFloat = 28
+
+    private var tint: Color {
+        switch descriptor.brandAccentKey {
+        case "emerald": return Color(nsColor: .systemGreen)
+        case "amber": return Color(nsColor: .systemOrange)
+        case "blue": return Color(nsColor: .systemBlue)
+        case "graphite": return Color(nsColor: .secondaryLabelColor)
+        case "orange": return Color(nsColor: .systemOrange)
+        case "indigo": return Color(nsColor: .systemIndigo)
+        case "purple": return Color(nsColor: .systemPurple)
+        case "teal": return Color(nsColor: .systemTeal)
+        case "coral": return Color(nsColor: .systemRed)
+        case "violet": return Color(nsColor: .systemPurple)
+        case "mint": return Color(nsColor: .systemMint)
+        case "cyan": return Color(nsColor: .systemCyan)
+        case "pink": return Color(nsColor: .systemPink)
+        default: return Color.accentColor
+        }
+    }
+
+    private var resolvedSymbol: String {
+        if NSImage(systemSymbolName: descriptor.defaultSymbol, accessibilityDescription: nil) != nil {
+            return descriptor.defaultSymbol
+        }
+        return descriptor.category == .local ? "desktopcomputer" : "network"
+    }
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: [tint.opacity(0.22), tint.opacity(0.10)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+            RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
+                .strokeBorder(tint.opacity(0.26), lineWidth: 0.75)
+            Image(systemName: resolvedSymbol)
+                .font(.system(size: size * 0.44, weight: .semibold))
+                .foregroundStyle(tint)
+                .symbolRenderingMode(.hierarchical)
+        }
+        .frame(width: size, height: size)
+    }
+}
+
 struct ProviderIconView: View {
     let provider: AIProvider
     var size: CGFloat = 28
@@ -129,18 +182,31 @@ struct ProviderIconView: View {
     var body: some View {
         Group {
             if let customSymbol {
-                Image(systemName: customSymbol).resizable().scaledToFit().padding(4)
+                ZStack {
+                    RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
+                        .fill(Color.accentColor.opacity(0.12))
+                    Image(systemName: customSymbol)
+                        .font(.system(size: size * 0.46, weight: .semibold))
+                        .foregroundStyle(Color.accentColor)
+                }
             } else if let custom = provider.customIcon, let image = library.localImage(custom) {
                 Image(nsImage: image).resizable().scaledToFit()
             } else if let downloaded {
                 Image(nsImage: downloaded).resizable().scaledToFit()
+            } else if let descriptor = ProviderCatalog.descriptor(for: provider) {
+                ProviderBrandBadgeView(descriptor: descriptor, size: size)
             } else {
-                Image(systemName: provider.isLocalEndpoint ? "desktopcomputer" : "network")
-                    .resizable().scaledToFit().padding(4).foregroundStyle(.secondary)
+                ZStack {
+                    RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
+                        .fill(Color.secondary.opacity(0.10))
+                    Image(systemName: provider.isLocalEndpoint ? "desktopcomputer" : "network")
+                        .font(.system(size: size * 0.44, weight: .medium))
+                        .foregroundStyle(.secondary)
+                }
             }
         }
         .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: size * 0.22))
+        .clipShape(RoundedRectangle(cornerRadius: size * 0.24, style: .continuous))
         .accessibilityLabel("\(provider.name) 图标")
         .task(id: "\(provider.iconWebsite?.absoluteString ?? "")|\(provider.customIcon ?? "")|\(allowsWebsiteRequest)") {
             downloaded = nil

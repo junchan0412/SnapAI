@@ -11,14 +11,14 @@ public enum SettingsSection: String, CaseIterable, Identifiable, Hashable {
 
     public var id: String { rawValue }
 
-    /// 主侧栏合并展示的导航项（供应商配置已整合进「模型与服务」页）。
+    /// 主侧栏展示的导航项（服务商管理为独立工作台，与模型/路由解耦）。
     public static let sidebarSections: [SettingsSection] = [
-        .model, .actions, .history, .general, .permission
+        .model, .provider, .actions, .history, .general, .permission
     ]
 
     /// 对应到主侧栏的规范分区。
     public var sidebarSection: SettingsSection {
-        self == .provider ? .model : self
+        self
     }
 
     /// 旧 `ai` 分区的持久化/自动化别名。重命名后仍能解析回来。
@@ -43,8 +43,8 @@ public enum SettingsSection: String, CaseIterable, Identifiable, Hashable {
 
     public var title: String {
         switch self {
-        case .model: return "模型与服务"
-        case .provider: return "AI 供应商"
+        case .model: return "模型与路由"
+        case .provider: return "AI 服务商"
         case .actions: return "动作与快捷键"
         case .history: return "历史与会话"
         case .general: return "通用与隐私"
@@ -65,8 +65,10 @@ public enum SettingsSection: String, CaseIterable, Identifiable, Hashable {
 
     public var subtitle: String {
         switch self {
-        case .model, .provider:
-            return "工作模型、智能路由、供应商配置与用量概览"
+        case .model:
+            return "工作模型、智能路由策略与用量概览"
+        case .provider:
+            return "管理服务商端点、密钥、连通性与模型目录"
         case .actions:
             return "全局唤起热键、动作指令模板与写回策略"
         case .history:

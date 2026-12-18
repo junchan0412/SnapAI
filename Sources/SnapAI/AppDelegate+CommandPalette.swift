@@ -124,18 +124,18 @@ extension AppDelegate {
             ),
             CommandPaletteItem(
                 id: "settings-ai",
-                title: "模型与服务设置",
-                subtitle: "当前模型、智能路由、用量统计与供应商配置",
+                title: "模型与路由设置",
+                subtitle: "当前默认模型、智能路由策略与用量统计",
                 systemImage: "cpu",
                 keywords: "settings preferences ai model route fallback 模型 路由 用量",
                 perform: { [weak self] in self?.showSettings(section: .model) }
             ),
             CommandPaletteItem(
                 id: "settings-provider",
-                title: "管理 AI 供应商",
-                subtitle: "配置 API Key、端点地址、拉取模型与连接测试",
+                title: "管理 AI 服务商",
+                subtitle: "服务商工作台：预设商店、API Key、端点预览、测活与模型目录",
                 systemImage: "network",
-                keywords: "settings preferences provider endpoint apikey models connection 供应商 端点 密钥 模型 连接",
+                keywords: "settings preferences provider endpoint apikey models connection gemini 供应商 服务商 端点 密钥 模型 连接",
                 perform: { [weak self] in self?.showSettings(section: .provider) }
             ),
             CommandPaletteItem(

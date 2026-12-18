@@ -45,7 +45,25 @@ private func anthropicMessageDict(_ msg: ChatMessage) -> [String: Any] {
     return ["role": msg.role.rawValue, "content": msg.content]
 }
 
-/// 统一的 AI 流式客户端,支持 OpenAI 兼容协议与 Anthropic 原生协议。
+/// 把 ChatMessage 转成 Google Gemini 原生格式字典(自动处理图片)
+private func geminiContentDict(_ msg: ChatMessage) -> [String: Any] {
+    let role = msg.role == .assistant ? "model" : "user"
+    var parts: [[String: Any]] = []
+    if !msg.content.isEmpty || msg.imageData == nil {
+        parts.append(["text": msg.content])
+    }
+    if let img = msg.imageData {
+        parts.append([
+            "inlineData": [
+                "mimeType": msg.imageMimeType,
+                "data": img.base64EncodedString()
+            ]
+        ])
+    }
+    return ["role": role, "parts": parts]
+}
+
+/// 统一的 AI 流式客户端,支持 OpenAI 兼容协议、Anthropic 原生协议与 Google Gemini 原生协议。
 /// 通过 URLSession 的 bytes(for:) 增量解析 SSE 事件。
 package final class AIClient {
 
@@ -176,6 +194,11 @@ package final class AIClient {
         return streamErrorMessage(from: json, envelope: json, fallback: "Anthropic 返回了流式错误")
     }
 
+    package static func geminiStreamErrorMessage(from json: [String: Any]) -> String? {
+        guard let error = json["error"], !(error is NSNull) else { return nil }
+        return streamErrorMessage(from: error, envelope: json, fallback: "Google Gemini 返回了流式错误")
+    }
+
     private static func structuredResponseErrorMessage(from body: String,
                                                        limit: Int,
                                                        fallback: String) -> String? {
@@ -258,16 +281,26 @@ package final class AIClient {
     // MARK: - URL 规范化
 
     /// 把用户填写的端点地址规范化为 API 根地址(含版本段)。
-    /// 用户可以只填:
-    ///   - api.openai.com               -> https://api.openai.com/v1
-    ///   - https://api.deepseek.com     -> https://api.deepseek.com/v1
-    ///   - http://localhost:11434       -> http://localhost:11434/v1
-    ///   - https://x.com/v1/            -> https://x.com/v1
-    ///   - https://x.com/v1/chat/completions -> https://x.com/v1   (剥掉具体方法)
-    /// 已包含版本段(/v1、/v3、/api/v1 等)的地址保持不变。
-    package static func normalizedBase(_ raw: String, proto: APIProtocol) -> String {
-        var s = raw.trimmingCharacters(in: .whitespaces)
+    /// 支持:
+    ///   - api.openai.com                                  -> https://api.openai.com/v1
+    ///   - https://api.deepseek.com                        -> https://api.deepseek.com/v1
+    ///   - http://localhost:11434                          -> http://localhost:11434/v1
+    ///   - https://x.com/v1/chat/completions               -> https://x.com/v1 (剥掉具体方法)
+    ///   - https://generativelanguage.googleapis.com       -> https://generativelanguage.googleapis.com/v1beta (Gemini)
+    ///   - https://generativelanguage.googleapis.com/v1beta/openai -> 保持原样 (Gemini OpenAI 兼容端点)
+    ///   - https://proxy.example.com/custom# 或 preserveExact=true -> 保留精确路径，不自动追加版本段
+    package static func normalizedBase(_ raw: String,
+                                       proto: APIProtocol,
+                                       preserveExact: Bool = false) -> String {
+        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !s.isEmpty else { return s }
+
+        var exact = preserveExact
+        if s.hasSuffix("#") {
+            exact = true
+            s = String(s.dropLast()).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        guard !s.isEmpty else { return "" }
 
         // 补协议头
         let lower = s.lowercased()
@@ -277,26 +310,119 @@ package final class AIClient {
         // 去尾部斜杠
         s = s.replacingOccurrences(of: "/+$", with: "", options: .regularExpression)
 
+        guard !exact else { return s }
+
         // 若用户把完整方法路径也填进来了,剥掉它
-        for suffix in ["/chat/completions", "/completions", "/messages"] {
-            if s.hasSuffix(suffix) {
+        let methodSuffixes: [String]
+        switch proto {
+        case .openAI, .anthropic:
+            methodSuffixes = ["/chat/completions", "/completions", "/messages", "/models"]
+        case .gemini:
+            methodSuffixes = ["/models"]
+        }
+        for suffix in methodSuffixes {
+            if s.lowercased().hasSuffix(suffix) {
                 s = String(s.dropLast(suffix.count))
                 s = s.replacingOccurrences(of: "/+$", with: "", options: .regularExpression)
             }
         }
+        if proto == .gemini,
+           let range = s.range(of: "/models/[^/]+:(streamGenerateContent|generateContent)(\\?.*)?$",
+                               options: [.regularExpression, .caseInsensitive]) {
+            s = String(s[..<range.lowerBound])
+            s = s.replacingOccurrences(of: "/+$", with: "", options: .regularExpression)
+        }
 
-        // 已经带版本段就不再追加(匹配 /v\d+ 结尾,如 /v1 /v3 /api/v1)
-        let hasVersion = s.range(of: "/v[0-9]+$", options: .regularExpression) != nil
+        // 已经带版本段（/v1、/v3、/v4、/v1beta、/v1alpha、/v1beta/openai 等）不再追加
+        let hasVersion = s.range(of: "/v[0-9]+[a-z0-9-]*$", options: [.regularExpression, .caseInsensitive]) != nil
+            || s.range(of: "/v[0-9]+[a-z0-9-]*/openai$", options: [.regularExpression, .caseInsensitive]) != nil
         if !hasVersion {
-            // OpenAI 兼容与 Anthropic 都使用 /v1
-            s += "/v1"
+            switch proto {
+            case .openAI, .anthropic:
+                s += "/v1"
+            case .gemini:
+                s += "/v1beta"
+            }
         }
         return s
     }
 
+    package static func geminiModelPathSegment(_ rawModel: String) -> String {
+        var name = rawModel.trimmingCharacters(in: .whitespacesAndNewlines)
+        if name.lowercased().hasPrefix("models/") {
+            name = String(name.dropFirst("models/".count))
+        }
+        var allowed = CharacterSet.urlPathAllowed
+        allowed.remove(charactersIn: "/?#:")
+        return name.addingPercentEncoding(withAllowedCharacters: allowed) ?? name
+    }
+
+    /// 供设置页实时预览最终请求地址（帮助用户快速发现路径错误或确认 `#`/精确路径效果）。
+    package static func resolvedEndpointPreview(for provider: AIProvider,
+                                                model: String? = nil) -> ProviderEndpointPreview {
+        if provider.isAppleOnDevice {
+            return ProviderEndpointPreview(normalizedBaseURL: AppleOnDeviceModel.placeholderBaseURL,
+                                           chatEndpointURL: "本机 Apple Intelligence（离线执行，无网络请求）",
+                                           modelsEndpointURL: "本机固定模型（\(AppleOnDeviceModel.modelName)）",
+                                           usesExactPath: false,
+                                           isValid: true,
+                                           validationMessage: nil)
+        }
+        let rawTrimmed = provider.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let usesExact = provider.preserveExactBaseURL || rawTrimmed.hasSuffix("#")
+        let base = normalizedBase(rawTrimmed, proto: provider.apiProtocol, preserveExact: provider.preserveExactBaseURL)
+        guard !base.isEmpty else {
+            return ProviderEndpointPreview(normalizedBaseURL: "",
+                                           chatEndpointURL: "",
+                                           modelsEndpointURL: "",
+                                           usesExactPath: usesExact,
+                                           isValid: false,
+                                           validationMessage: "请填写 API 端点地址")
+        }
+        guard let url = URL(string: base),
+              let scheme = url.scheme?.lowercased(),
+              let host = url.host, !host.isEmpty,
+              (scheme == "http" || scheme == "https") else {
+            return ProviderEndpointPreview(normalizedBaseURL: base,
+                                           chatEndpointURL: "",
+                                           modelsEndpointURL: "",
+                                           usesExactPath: usesExact,
+                                           isValid: false,
+                                           validationMessage: "端点格式无效，请输入完整域名或 http/https 地址")
+        }
+        if scheme == "http" && !isLocalHTTPHost(host) {
+            return ProviderEndpointPreview(normalizedBaseURL: base,
+                                           chatEndpointURL: "",
+                                           modelsEndpointURL: "",
+                                           usesExactPath: usesExact,
+                                           isValid: false,
+                                           validationMessage: "远程地址仅允许 HTTPS；明文 HTTP 仅限本机 localhost / 127.0.0.1")
+        }
+        let sampleModel = (model?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 }
+            ?? provider.enabledModelNames.first
+            ?? "{model}"
+        let chatURL: String
+        switch provider.apiProtocol {
+        case .openAI:
+            chatURL = base + "/chat/completions"
+        case .anthropic:
+            chatURL = base + "/messages"
+        case .gemini:
+            chatURL = base + "/models/\(geminiModelPathSegment(sampleModel)):streamGenerateContent?alt=sse"
+        }
+        let modelsURL = base + "/models"
+        return ProviderEndpointPreview(normalizedBaseURL: base,
+                                       chatEndpointURL: chatURL,
+                                       modelsEndpointURL: modelsURL,
+                                       usesExactPath: usesExact,
+                                       isValid: true,
+                                       validationMessage: nil)
+    }
+
     /// 拼接具体方法路径
     private func endpoint(_ path: String) throws -> URL {
-        let base = Self.normalizedBase(settings.baseURL, proto: settings.apiProtocol)
+        let preserveExact = settings.activeProvider?.preserveExactBaseURL ?? false
+        let base = Self.normalizedBase(settings.baseURL, proto: settings.apiProtocol, preserveExact: preserveExact)
         guard let url = URL(string: base + path),
               let scheme = url.scheme?.lowercased(),
               let host = url.host, !host.isEmpty else {
@@ -314,19 +440,61 @@ package final class AIClient {
         return h == "localhost" || h == "127.0.0.1" || h == "::1"
     }
 
-    private func validateReady(requireModel: Bool) throws {
-        guard settings.activeProvider != nil else { throw AIError.missingProvider }
-        guard !settings.apiKey.isEmpty else { throw AIError.missingAPIKey }
-        if requireModel && settings.model.isEmpty {
+    private func applyProtocolHeaders(to request: inout URLRequest, proto: APIProtocol, apiKey: String) {
+        switch proto {
+        case .openAI:
+            if !apiKey.isEmpty {
+                request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+            }
+        case .anthropic:
+            if !apiKey.isEmpty {
+                request.setValue(apiKey, forHTTPHeaderField: "x-api-key")
+            }
+            request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+        case .gemini:
+            if !apiKey.isEmpty {
+                request.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
+            }
+        }
+    }
+
+    private func applyCustomHeaders(to request: inout URLRequest, provider: AIProvider?) {
+        guard let provider else { return }
+        for header in provider.customHeaders where header.isUsableForRequest {
+            request.setValue(header.trimmedValue, forHTTPHeaderField: header.trimmedName)
+        }
+    }
+
+    private func validateReady(requireModel: Bool, explicitModel: String? = nil) throws {
+        guard let provider = settings.activeProvider else { throw AIError.missingProvider }
+        if provider.requiresAPIKey && settings.apiKey.isEmpty {
+            throw AIError.missingAPIKey
+        }
+        let targetModel = explicitModel?.trimmingCharacters(in: .whitespacesAndNewlines) ?? settings.model
+        if requireModel && targetModel.isEmpty {
             throw AIError.missingModel
         }
     }
 
     // MARK: - 连接测试
 
-    /// 测试当前激活供应商的连通性:发一条极小的非流式请求,成功返回 true。
+    /// 测试当前激活供应商的连通性:发一条极小的非流式请求,成功返回。
     /// 失败时抛出可读错误。
     package func testConnection() async throws {
+        _ = try await testConnectionDetailed(model: settings.model, allowModelsFallback: false)
+    }
+
+    /// 增强型连接测试：记录往返耗时（ms），支持指定测试模型，
+    /// 并在尚无启用模型时自动回退检测 `/models` 以验证端点和密钥有效性。
+    package func testConnectionDetailed(model: String? = nil,
+                                        allowModelsFallback: Bool = true) async throws -> ProviderConnectionTestResult {
+        let startedAt = DispatchTime.now().uptimeNanoseconds
+        func elapsedMs() -> Int {
+            let now = DispatchTime.now().uptimeNanoseconds
+            guard now >= startedAt else { return 0 }
+            return max(1, Int((now - startedAt) / 1_000_000))
+        }
+
         // Apple 端侧模型:无网络,用系统三态 + 一句端侧问候验证。
         if settings.activeProvider?.isAppleOnDevice == true {
             let availability = AppleOnDeviceModel.availability()
@@ -337,19 +505,33 @@ package final class AIClient {
                 throw AIError.streamError(AppleOnDeviceModel.availability().displayText)
             }
             _ = try await AppleOnDeviceModel.respond(to: "hi")
-            return
+            return ProviderConnectionTestResult(mode: .appleOnDevice,
+                                                testedModel: AppleOnDeviceModel.modelName,
+                                                latencyMilliseconds: elapsedMs(),
+                                                discoveredModelCount: 1)
         }
-        try validateReady(requireModel: true)
+
+        let explicit = model?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let targetModel = (explicit?.isEmpty == false ? explicit! : settings.model)
+        if targetModel.isEmpty && allowModelsFallback {
+            let models = try await listModels()
+            return ProviderConnectionTestResult(mode: .modelsEndpoint,
+                                                testedModel: nil,
+                                                latencyMilliseconds: elapsedMs(),
+                                                discoveredModelCount: models.count)
+        }
+
+        try validateReady(requireModel: true, explicitModel: targetModel)
         let proto = settings.apiProtocol
+        let apiKey = settings.apiKey
         let url: URL
         var req: URLRequest
         switch proto {
         case .openAI:
             url = try endpoint("/chat/completions")
             req = URLRequest(url: url)
-            req.setValue("Bearer \(settings.apiKey)", forHTTPHeaderField: "Authorization")
             var body: [String: Any] = [
-                "model": settings.model,
+                "model": targetModel,
                 "messages": [["role": "user", "content": "hi"]]
             ]
             if let outputTokens = Self.openAIOutputTokenParameter(settings: settings, value: 1) {
@@ -359,18 +541,26 @@ package final class AIClient {
         case .anthropic:
             url = try endpoint("/messages")
             req = URLRequest(url: url)
-            req.setValue(settings.apiKey, forHTTPHeaderField: "x-api-key")
-            req.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
             let body: [String: Any] = [
-                "model": settings.model,
+                "model": targetModel,
                 "max_tokens": 1,
                 "messages": [["role": "user", "content": "hi"]]
+            ]
+            req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        case .gemini:
+            url = try endpoint("/models/\(Self.geminiModelPathSegment(targetModel)):generateContent")
+            req = URLRequest(url: url)
+            let body: [String: Any] = [
+                "contents": [["role": "user", "parts": [["text": "hi"]]]],
+                "generationConfig": ["maxOutputTokens": 8]
             ]
             req.httpBody = try JSONSerialization.data(withJSONObject: body)
         }
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.timeoutInterval = 20
+        applyProtocolHeaders(to: &req, proto: proto, apiKey: apiKey)
+        applyCustomHeaders(to: &req, provider: settings.activeProvider)
+        req.timeoutInterval = min(20, max(5, effectiveTimeout))
 
         let (data, response) = try await session.data(for: req)
         guard let http = response as? HTTPURLResponse else {
@@ -380,11 +570,15 @@ package final class AIClient {
             let body = String(data: data, encoding: .utf8) ?? ""
             throw AIError.badResponse(http.statusCode, Self.sanitizedResponseBody(body, limit: 300))
         }
+        return ProviderConnectionTestResult(mode: .chatCompletion,
+                                            testedModel: targetModel,
+                                            latencyMilliseconds: elapsedMs(),
+                                            discoveredModelCount: nil)
     }
 
     // MARK: - 模型列表
 
-    /// 拉取可用模型列表(GET /models)。两种协议都兼容该端点。
+    /// 拉取可用模型列表(GET /models; 本机 Ollama 自动兼容 /api/tags; Gemini 过滤支持 generateContent 的模型)。
     /// 返回模型 id 数组(已排序去重)。失败时抛错。
     package func listModels() async throws -> [String] {
         // Apple 端侧模型:模型列表固定,无需拉取。
@@ -396,18 +590,33 @@ package final class AIClient {
             return [AppleOnDeviceModel.modelName]
         }
         try validateReady(requireModel: false)
+        let proto = settings.apiProtocol
+        let apiKey = settings.apiKey
+        let provider = settings.activeProvider
+
+        do {
+            return try await fetchModelsFromStandardEndpoint(proto: proto, apiKey: apiKey, provider: provider)
+        } catch let primaryError {
+            // 本地 OpenAI 兼容服务（如旧版 Ollama 或非 /v1 根路径）回退尝试 Ollama 原生 /api/tags
+            if proto == .openAI, provider?.isLocalEndpoint == true,
+               let fallbackModels = try? await fetchModelsFromOllamaTags(provider: provider),
+               !fallbackModels.isEmpty {
+                return fallbackModels
+            }
+            throw primaryError
+        }
+    }
+
+    private func fetchModelsFromStandardEndpoint(proto: APIProtocol,
+                                                 apiKey: String,
+                                                 provider: AIProvider?) async throws -> [String] {
         let url = try endpoint("/models")
 
         var req = URLRequest(url: url)
         req.httpMethod = "GET"
         req.timeoutInterval = 20
-        switch settings.apiProtocol {
-        case .openAI:
-            req.setValue("Bearer \(settings.apiKey)", forHTTPHeaderField: "Authorization")
-        case .anthropic:
-            req.setValue(settings.apiKey, forHTTPHeaderField: "x-api-key")
-            req.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
-        }
+        applyProtocolHeaders(to: &req, proto: proto, apiKey: apiKey)
+        applyCustomHeaders(to: &req, provider: provider)
 
         let (data, response) = try await session.data(for: req)
         if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
@@ -418,12 +627,64 @@ package final class AIClient {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw AIError.badResponse(0, "返回格式无法解析")
         }
-        // OpenAI: { "data": [ {"id": "..."} ] }   Anthropic: { "data": [ {"id": "..."} ] }
-        let arr = (json["data"] as? [[String: Any]]) ?? (json["models"] as? [[String: Any]]) ?? []
-        let ids = arr.compactMap { ($0["id"] as? String) ?? ($0["name"] as? String) }
-        let unique = Array(Set(ids)).sorted()
+        let ids: [String]
+        if proto == .gemini {
+            let arr = (json["models"] as? [[String: Any]]) ?? (json["data"] as? [[String: Any]]) ?? []
+            ids = arr.compactMap { item -> String? in
+                if let methods = item["supportedGenerationMethods"] as? [String],
+                   !methods.isEmpty,
+                   !methods.contains(where: { $0.caseInsensitiveCompare("generateContent") == .orderedSame }) {
+                    return nil
+                }
+                guard let raw = (item["name"] as? String) ?? (item["id"] as? String) else { return nil }
+                let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                if trimmed.lowercased().hasPrefix("models/") {
+                    return String(trimmed.dropFirst("models/".count))
+                }
+                return trimmed
+            }
+        } else {
+            // OpenAI: { "data": [ {"id": "..."} ] }   Anthropic: { "data": [ {"id": "..."} ] }
+            let arr = (json["data"] as? [[String: Any]]) ?? (json["models"] as? [[String: Any]]) ?? []
+            ids = arr.compactMap { ($0["id"] as? String) ?? ($0["name"] as? String) }
+        }
+        let unique = Array(Set(ids.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })).sorted()
         if unique.isEmpty { throw AIError.badResponse(0, "未返回任何模型") }
         return unique
+    }
+
+    private func fetchModelsFromOllamaTags(provider: AIProvider?) async throws -> [String] {
+        guard let provider else { return [] }
+        let base = Self.normalizedBase(provider.baseURL,
+                                       proto: provider.apiProtocol,
+                                       preserveExact: provider.preserveExactBaseURL)
+        guard var components = URLComponents(string: base),
+              let scheme = components.scheme?.lowercased(),
+              let host = components.host,
+              (scheme == "http" || scheme == "https"),
+              Self.isLocalHTTPHost(host) else {
+            return []
+        }
+        components.path = "/api/tags"
+        components.query = nil
+        components.fragment = nil
+        guard let tagsURL = components.url else { return [] }
+
+        var req = URLRequest(url: tagsURL)
+        req.httpMethod = "GET"
+        req.timeoutInterval = 10
+        applyCustomHeaders(to: &req, provider: provider)
+
+        let (data, response) = try await session.data(for: req)
+        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let models = json["models"] as? [[String: Any]] else {
+            return []
+        }
+        let names = models.compactMap { ($0["name"] as? String) ?? ($0["model"] as? String) }
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        return Array(Set(names)).sorted()
     }
 
     /// 发起流式对话。
@@ -563,22 +824,26 @@ package final class AIClient {
     private func streamConfiguration(action: AIAction?) throws -> StreamConfiguration {
         try validateReady(requireModel: true)
         let apiProtocol = settings.apiProtocol
-        var request = URLRequest(url: try endpoint(apiProtocol == .openAI ? "/chat/completions" : "/messages"))
+        let path: String
+        switch apiProtocol {
+        case .openAI:
+            path = "/chat/completions"
+        case .anthropic:
+            path = "/messages"
+        case .gemini:
+            path = "/models/\(Self.geminiModelPathSegment(settings.model)):streamGenerateContent?alt=sse"
+        }
+        var request = URLRequest(url: try endpoint(path))
         request.httpMethod = "POST"
         request.timeoutInterval = effectiveTimeout
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         let thinkingBudget = action.flatMap { $0.thinkingMode ? Self.effectiveThinkingBudget(action: $0) : nil }
-        switch apiProtocol {
-        case .openAI:
-            request.setValue("Bearer \(settings.apiKey)", forHTTPHeaderField: "Authorization")
-        case .anthropic:
-            request.setValue(settings.apiKey, forHTTPHeaderField: "x-api-key")
-            request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
-            if thinkingBudget != nil {
-                request.setValue("interleaved-thinking-2025-05-14", forHTTPHeaderField: "anthropic-beta")
-            }
+        applyProtocolHeaders(to: &request, proto: apiProtocol, apiKey: settings.apiKey)
+        if apiProtocol == .anthropic, thinkingBudget != nil {
+            request.setValue("interleaved-thinking-2025-05-14", forHTTPHeaderField: "anthropic-beta")
         }
+        applyCustomHeaders(to: &request, provider: settings.activeProvider)
         return StreamConfiguration(request: request,
                                    apiProtocol: apiProtocol,
                                    model: settings.model,
@@ -597,22 +862,49 @@ package final class AIClient {
         try Task.checkCancellation()
         try validateImagePayloads(messages)
         var request = configuration.request
-        var body: [String: Any] = ["model": configuration.model,
-                                   "temperature": configuration.temperature,
-                                   "stream": true]
+        var body: [String: Any]
         switch configuration.apiProtocol {
         case .openAI:
-            body["messages"] = messages.map(openAIMessageDict)
+            body = [
+                "model": configuration.model,
+                "temperature": configuration.temperature,
+                "stream": true,
+                "messages": messages.map(openAIMessageDict)
+            ]
             if configuration.includeUsage { body["stream_options"] = ["include_usage": true] }
             if let parameter = configuration.outputTokenParameter { body[parameter.key] = parameter.value }
         case .anthropic:
-            body["messages"] = messages.filter { $0.role != .system }.map(anthropicMessageDict)
-            body["max_tokens"] = configuration.maxTokens
+            body = [
+                "model": configuration.model,
+                "temperature": configuration.temperature,
+                "stream": true,
+                "messages": messages.filter { $0.role != .system }.map(anthropicMessageDict),
+                "max_tokens": configuration.maxTokens
+            ]
             let systemText = messages.filter { $0.role == .system }.map(\.content).joined(separator: "\n")
             if !systemText.isEmpty { body["system"] = systemText }
             if let budget = configuration.thinkingBudget {
                 body["thinking"] = ["type": "enabled", "budget_tokens": budget]
                 body.removeValue(forKey: "temperature")
+            }
+        case .gemini:
+            var generationConfig: [String: Any] = [
+                "temperature": configuration.temperature,
+                "maxOutputTokens": configuration.maxTokens
+            ]
+            if let budget = configuration.thinkingBudget {
+                generationConfig["thinkingConfig"] = [
+                    "includeThoughts": true,
+                    "thinkingBudget": budget
+                ]
+            }
+            body = [
+                "contents": messages.filter { $0.role != .system }.map(geminiContentDict),
+                "generationConfig": generationConfig
+            ]
+            let systemText = messages.filter { $0.role == .system }.map(\.content).joined(separator: "\n")
+            if !systemText.isEmpty {
+                body["systemInstruction"] = ["parts": [["text": systemText]]]
             }
         }
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
@@ -633,7 +925,9 @@ package final class AIClient {
                 if !delta.isEmpty { await onDelta(delta) }
                 if decoder.streamTerminated { break }
                 if decoder.isFinished {
-                    if !configuration.includeUsage || delta.usage?.isComplete == true { break }
+                    if configuration.apiProtocol != .openAI || !configuration.includeUsage || delta.usage?.isComplete == true {
+                        break
+                    }
                     if usageTailTimeout == nil {
                         usageTailTimeout = Task {
                             do { try await Task.sleep(for: .seconds(2)) }
