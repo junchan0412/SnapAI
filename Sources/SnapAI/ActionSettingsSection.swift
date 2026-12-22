@@ -206,7 +206,9 @@ struct ActionSettingsSection: View {
             HStack(spacing: 12) {
                 HStack {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                    TextField("搜索名称或分组", text: $search).textFieldStyle(.plain)
+                    TextField("搜索名称或分组", text: $search)
+                        .textFieldStyle(.plain)
+                        .accessibilityLabel("搜索动作名称或分组")
                     if !search.isEmpty {
                         Button { search = "" } label: { Image(systemName: "xmark.circle.fill") }
                             .buttonStyle(.borderless).accessibilityLabel("清除搜索")
@@ -378,10 +380,12 @@ struct ActionSettingsSection: View {
             HStack(spacing: 14) {
                 editorRow("名称") {
                     TextField("动作名称", text: bindingForAction(action.id, \.name, policy: .deferredSave), onCommit: commit)
+                        .accessibilityLabel("动作名称")
                         .textFieldStyle(.roundedBorder)
                 }
                 editorRow("分组") {
                     TextField("可选菜单分组", text: bindingForAction(action.id, \.group, policy: .deferredSave), onCommit: commit)
+                        .accessibilityLabel("菜单分组")
                         .textFieldStyle(.roundedBorder)
                 }
             }
@@ -418,6 +422,7 @@ struct ActionSettingsSection: View {
                     }
                     .labelsHidden()
                     .frame(width: 180, alignment: .leading)
+                    .accessibilityLabel("默认语种")
                 }
             }
 
@@ -425,6 +430,7 @@ struct ActionSettingsSection: View {
                 VStack(alignment: .leading, spacing: 10) {
                     editorRow("图标") {
                         TextField("SF Symbol 名称，例如 wand.and.stars", text: bindingForAction(action.id, \.icon, policy: .deferredSave), onCommit: commit)
+                            .accessibilityLabel("图标名称")
                             .textFieldStyle(.roundedBorder)
                     }
                     actionProviderEditor(action)
@@ -522,6 +528,7 @@ struct ActionSettingsSection: View {
                 }
                 .labelsHidden()
                 .frame(maxWidth: 200)
+                .accessibilityLabel("指定服务商")
 
                 if let pid = action.providerID,
                    let p = settings.providers.first(where: { $0.id == pid }) {
@@ -539,6 +546,7 @@ struct ActionSettingsSection: View {
                     }
                     .labelsHidden()
                     .frame(maxWidth: 220)
+                    .accessibilityLabel("指定模型")
                 }
             }
         }
@@ -557,6 +565,7 @@ struct ActionSettingsSection: View {
                     commit()
                 }
             ), formatter: NumberFormatter())
+                .accessibilityLabel("推理预算，单位为 Token")
                 .textFieldStyle(.roundedBorder)
                 .controlSize(.small)
                 .frame(width: 76)

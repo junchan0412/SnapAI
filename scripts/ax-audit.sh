@@ -24,7 +24,7 @@ while [ $# -gt 0 ]; do
   shift
 done
 if [ ${#surfaces[@]} -eq 0 ]; then
-  surfaces=(model provider actions history-settings general permission
+  surfaces=(workspace empty-workspace reading model provider actions history-settings general permission
             result quick history commands welcome health
             empty-settings empty-history diff)
 fi

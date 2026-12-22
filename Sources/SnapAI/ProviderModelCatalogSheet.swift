@@ -139,6 +139,7 @@ struct ProviderModelCatalogSheet: View {
                     .font(.system(size: 12.5))
                     .foregroundStyle(.secondary)
                 TextField("搜索模型 ID 或系列（如 claude、gpt-4.1、flash、r1）…", text: $searchText)
+                    .accessibilityLabel("搜索模型 ID 或系列")
                     .textFieldStyle(.plain)
                     .font(SnapAIUI.Typography.bodyText)
                     .focused($searchFocused)
@@ -345,6 +346,7 @@ struct ProviderModelCatalogSheet: View {
         HStack(spacing: 10) {
             if !provider.isAppleOnDevice {
                 TextField("手动添加模型 ID（回车立即添加并启用）", text: $manualModelID)
+                    .accessibilityLabel("手动添加模型 ID")
                     .textFieldStyle(.roundedBorder)
                     .controlSize(.small)
                     .onSubmit { addManualModel(to: provider.id) }

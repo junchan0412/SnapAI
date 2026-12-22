@@ -293,6 +293,7 @@ struct ProviderSettingsSection: View {
                     .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
                 TextField("搜索服务商、域名或模型…", text: $searchText)
+                    .accessibilityLabel("搜索服务商、域名或模型")
                     .textFieldStyle(.plain)
                     .font(.system(size: 12))
                 if !searchText.isEmpty {
@@ -1165,6 +1166,7 @@ struct ProviderSettingsSection: View {
                             .font(.system(size: 11.5))
                             .foregroundStyle(.secondary)
                         TextField("筛选已启用模型…", text: $enabledModelSearchText)
+                            .accessibilityLabel("筛选已启用模型")
                             .textFieldStyle(.plain)
                             .font(.system(size: 12))
                         if !enabledModelSearchText.isEmpty {
@@ -1174,6 +1176,7 @@ struct ProviderSettingsSection: View {
                                     .foregroundStyle(.tertiary)
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel("清除已启用模型筛选")
                         }
                     }
                     .padding(.horizontal, 12)
@@ -1231,6 +1234,7 @@ struct ProviderSettingsSection: View {
                         TextField("快速添加模型 ID（回车立即启用）", text: $ui.newModelName, onCommit: {
                             addModel(to: provider.id)
                         })
+                        .accessibilityLabel("快速添加模型 ID")
                         .textFieldStyle(.roundedBorder)
                         .controlSize(.small)
                         .font(.system(size: 12, design: .monospaced))
@@ -1511,6 +1515,7 @@ struct ProviderSettingsSection: View {
                         .font(SnapAIUI.Typography.metaText)
                         .foregroundStyle(.secondary)
                     TextField("默认 2048", text: maxTokBinding)
+                        .accessibilityLabel("最大输出 Tokens")
                         .textFieldStyle(.roundedBorder)
                         .controlSize(.small)
                         .frame(width: 88)
@@ -1521,6 +1526,7 @@ struct ProviderSettingsSection: View {
                         .font(SnapAIUI.Typography.metaText)
                         .foregroundStyle(.secondary)
                     TextField("默认 60", text: timeoutBinding)
+                        .accessibilityLabel("请求超时，单位为秒")
                         .textFieldStyle(.roundedBorder)
                         .controlSize(.small)
                         .frame(width: 76)
@@ -1545,6 +1551,7 @@ struct ProviderSettingsSection: View {
                                 Text(mode.displayName).tag(mode)
                             }
                         }
+                        .accessibilityLabel("输出长度字段名")
                         .labelsHidden()
                         .pickerStyle(.segmented)
                         .controlSize(.small)

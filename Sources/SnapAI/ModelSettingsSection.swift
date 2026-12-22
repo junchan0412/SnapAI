@@ -312,7 +312,9 @@ private struct RoutingPreviewView: View {
                     HStack {
                         Picker("动作", selection: Binding(get: { selected.id }, set: { actionID = $0 })) {
                             ForEach(actions) { Text($0.name).tag($0.id) }
-                        }.frame(maxWidth: 214)
+                        }
+                        .frame(maxWidth: 214)
+                        .accessibilityLabel("路由预览动作")
                         Spacer()
                         Text(sample == .image ? "300 字和一张图片" : "\(sample.count) 字")
                             .foregroundStyle(.secondary)
