@@ -13,6 +13,7 @@
 "Hide request details" = "收起请求详情";
 "View model, route, timing and diagnostics" = "查看模型、路由、耗时与诊断";
 "Settings" = "设置";
+"Workspace" = "工作台";
 "AI Model" = "模型与路由";
 "AI Providers" = "AI 服务商";
 "Actions" = "动作与快捷键";

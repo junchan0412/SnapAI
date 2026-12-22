@@ -115,7 +115,9 @@ private final class AppRuntimeSmokeDelegate: NSObject, NSApplicationDelegate {
         ])
         vm.start(text: "old source", action: action(), autoReplaceEnabled: true)
         await waitUntil("the old request begins receiving output") { vm.completeText == "old prefix" }
+        vm.focusReading = true
         vm.start(text: "new source", action: action(), autoReplaceEnabled: true)
+        check(!vm.focusReading, "a new request restores the conversation controls")
         await waitUntil("the replacement VM request completes") { !vm.isStreaming && vm.completeText == "new result" }
         try? await Task.sleep(nanoseconds: 300_000_000)
         check(vm.output == "new result" && vm.errorMessage == nil && vm.thinkingText.isEmpty,
@@ -123,6 +125,9 @@ private final class AppRuntimeSmokeDelegate: NSObject, NSApplicationDelegate {
         check(settings.history.map(\.output) == ["new result"] && replacements == ["new result"],
               "only the replacement request saves history and writes back")
         check(settings.actionUsageCounts[action().name] == 1, "superseded requests do not record success usage")
+        vm.focusReading = true
+        vm.resetOutput()
+        check(!vm.focusReading, "clearing an answer exits focused reading")
     }
 
     private func testReplacingDrainingRequest() async {
@@ -309,6 +314,31 @@ private final class AppRuntimeSmokeDelegate: NSObject, NSApplicationDelegate {
         }
         let navigation = SettingsNavigationModel(settings: settings)
         check(navigation.history == nil, "history search is lazy")
+        check(navigation.selectedSection == .workspace, "the main window starts at the workspace")
+        navigation.generalGroup = .context
+        navigation.select(.general)
+        navigation.select(.workspace)
+        navigation.select(.general)
+        check(navigation.generalGroup == .context, "general settings retain the selected group across navigation")
+        let entry = settings.history[1]
+        navigation.openRecord(entry)
+        check(navigation.history?.selectedEntryID == entry.id, "opening a recent item selects the requested record")
+        let input = QuickInputModel(settings: settings)
+        settings.historyContentStorage = .full
+        do { try input.prefillFromHistory(entry) } catch { failures.append("cannot reuse a complete prompt") }
+        check(input.text == "second", "history prefill does not submit the prompt")
+        do { try input.prefillFromHistory(settings.history[0]); failures.append("overwrote workspace draft") } catch {}
+        check(input.text == "second", "conflicts preserve the draft")
+        input.text = ""
+        var truncated = entry
+        truncated.tags.append(PrivacyHistoryTag.sourceTruncated)
+        do { try input.prefillFromHistory(truncated); failures.append("truncated input reused") } catch {}
+        check(input.text.isEmpty, "truncated prompts are not sent to the workspace")
+        let restricted = self.settings("workspace-metadata")
+        restricted.historyContentStorage = .metadataOnly
+        let privateInput = QuickInputModel(settings: restricted)
+        do { try privateInput.prefillFromHistory(entry); failures.append("metadata mode reused prompt") } catch {}
+        check(privateInput.text.isEmpty, "changing privacy mode blocks even an existing full entry")
         navigation.select(.history)
         guard let model = navigation.history else { failures.append("missing history model"); return }
         model.criteria.query = "first"
@@ -399,6 +429,13 @@ private final class AppRuntimeSmokeDelegate: NSObject, NSApplicationDelegate {
         check(model.text == "  retained draft  " && model.imageData == image && model.imagePreview != nil &&
               !model.didJustSend && model.transientStatus != nil,
               "privacy rejection preserves the complete draft without a sent confirmation")
+        model.onSubmit = { [weak model] _, _, _, _ in
+            model?.showTransientStatus("配置服务商后再试")
+            return false
+        }
+        model.submit()
+        check(model.transientStatus == "配置服务商后再试" && model.imageData == image,
+              "specific refusal feedback survives without losing the draft")
         var accepted: [String] = []
         model.onSubmit = { text, _, submittedImage, _ in
             accepted.append(text)
@@ -407,7 +444,7 @@ private final class AppRuntimeSmokeDelegate: NSObject, NSApplicationDelegate {
         }
         model.submit()
         check(accepted == ["retained draft"] && model.text.isEmpty && model.imageData == nil &&
-              model.imagePreview == nil && model.didJustSend,
+              model.imagePreview == nil && model.didJustSend && model.transientStatus == nil,
               "only accepted submissions clear the draft and show sent confirmation")
         model.submit()
         check(accepted.count == 1, "a duplicate submit event does not resend an accepted draft")
@@ -443,6 +480,7 @@ private final class AppRuntimeSmokeDelegate: NSObject, NSApplicationDelegate {
     private func testReusableSettingsWindow() async {
         let settings = settings("settings-window")
         let coordinator = WindowCoordinator(settings: settings, onSettingsChange: {})
+        coordinator.workspaceInput.model.text = "local draft"
         coordinator.openSettings()
         guard let window = NSApp.windows.first(where: { $0.identifier?.rawValue == "SnapAI.SettingsWindow" }) else {
             failures.append("the real WindowCoordinator creates its settings window")
@@ -458,6 +496,7 @@ private final class AppRuntimeSmokeDelegate: NSObject, NSApplicationDelegate {
         window.close()
         await waitUntil("closed settings windows release their hosting controller") { window.contentViewController == nil }
         coordinator.openSettings()
+        check(coordinator.workspaceInput.model.text == "local draft", "workspace draft survives window recreation")
         check(window.isVisible && window.contentViewController != nil,
               "a released settings hosting tree can be recreated in the same window")
         window.close()

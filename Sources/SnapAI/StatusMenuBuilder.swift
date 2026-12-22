@@ -8,6 +8,10 @@ enum StatusMenuBuilder {
         let menu = NSMenu()
 
         // 快捷提问与命令面板置顶，最常用操作一键直达
+        let workspace = menu.addItem(withTitle: "打开工作台", action: #selector(AppDelegate.openWorkspaceFromMenu(_:)),
+                                     keyEquivalent: "1")
+        workspace.target = host
+        workspace.image = symbol(SettingsSection.workspace.icon)
         let quickItem = menu.addItem(withTitle: "快捷提问",
                                      action: #selector(AppDelegate.toggleQuickInputFromMenu(_:)),
                                      keyEquivalent: "")

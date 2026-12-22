@@ -4,7 +4,7 @@ import SnapAILogic
 
 enum SnapAIUI {
     static let panelRadius: CGFloat = 14
-    static let cardRadius: CGFloat = 10
+    static let cardRadius: CGFloat = 13
     static let controlRadius: CGFloat = 7
     static let compactPadding: CGFloat = 12
     static let sectionPadding: CGFloat = 14
@@ -26,18 +26,23 @@ enum SnapAIUI {
     enum Typography {
         static let windowTitle = Font.system(size: 20, weight: .semibold)
         static let panelTitle = Font.system(size: 14, weight: .semibold)
-        static let sectionTitle = Font.system(size: 13, weight: .semibold)
+        static let sectionTitle = Font.system(size: 14, weight: .semibold)
         static let sectionLabel = Font.system(size: 11.5, weight: .semibold)
         static let bodyText = Font.system(size: 13)
-        static let readingText = Font.system(size: 14.5)
-        static let metaText = Font.system(size: 11.5)
+        static let readingText = Font.system(size: 15)
+        static let metaText = Font.system(size: 12)
         static let toolbarLabel = Font.system(size: 12, weight: .medium)
         static let keycap = Font.system(size: 10.5, weight: .medium, design: .monospaced)
     }
 
     // MARK: - 语义表面
     enum Surface {
-        static let canvas = Color(nsColor: .windowBackgroundColor)
+        static let canvas = Color(nsColor: NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                ? NSColor(srgbRed: 0.105, green: 0.117, blue: 0.14, alpha: 1)
+                : NSColor(srgbRed: 0.953, green: 0.962, blue: 0.977, alpha: 1)
+        })
+        static let caption = Color.primary.opacity(0.72)
         static let content = Color(nsColor: .textBackgroundColor)
         static let field = Color(nsColor: .textBackgroundColor)
         static let control = Color.primary.opacity(regularFillOpacity)

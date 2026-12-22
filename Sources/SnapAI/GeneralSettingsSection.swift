@@ -1,6 +1,10 @@
 import SnapAILogic
 import SwiftUI
 
+enum GeneralSettingsGroup: String, CaseIterable {
+    case appearance = "模式与外观", behavior = "交互与取词", privacy = "隐私", context = "上下文", config = "同步与迁移"
+}
+
 struct GeneralSettingsSection: View {
     @Environment(\.colorScheme) private var colorScheme
     @ObservedObject var settings: AppSettings
@@ -10,29 +14,37 @@ struct GeneralSettingsSection: View {
     let commit: () -> Void
     let applyCommit: (SettingsCommitPolicy) -> Void
 
+    @Binding var group: GeneralSettingsGroup
+
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: SnapAIUI.looseSpacing) {
-                WorkModeSettingsSection(settings: settings) {
-                    commit()
-                }
-                appIconSection
-                behaviorAndCaptureSection
-                PrivacySettingsSection(settings: settings,
-                                       ui: ui,
-                                       commit: commit,
-                                       applyCommit: applyCommit)
-                ContextProfileSettingsSection(settings: settings,
-                                              ui: ui,
-                                              commit: commit,
-                                              applyCommit: applyCommit)
-                ConfigMigrationSettingsSection(settings: settings,
-                                               iCloudSyncStatusText: iCloudSyncStatusText,
-                                               commit: commit)
+        VStack(spacing: 0) {
+            Picker("通用设置分类", selection: $group) {
+                ForEach(GeneralSettingsGroup.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
-            .padding(SnapAIUI.edgePadding)
+            .labelsHidden().pickerStyle(.segmented)
+            .padding(.horizontal, SnapAIUI.edgePadding).padding(.top, 16)
+
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: SnapAIUI.looseSpacing) {
+                    switch group {
+                    case .appearance:
+                        WorkModeSettingsSection(settings: settings, onCommit: commit)
+                        appIconSection
+                    case .behavior:
+                        behaviorAndCaptureSection
+                    case .privacy:
+                        PrivacySettingsSection(settings: settings, ui: ui, commit: commit, applyCommit: applyCommit)
+                    case .context:
+                        ContextProfileSettingsSection(settings: settings, ui: ui, commit: commit, applyCommit: applyCommit)
+                    case .config:
+                        ConfigMigrationSettingsSection(settings: settings, iCloudSyncStatusText: iCloudSyncStatusText, commit: commit)
+                    }
+                }
+                .padding(SnapAIUI.edgePadding)
+            }
+            .id(group)
+            .snapAIScrollEdge()
         }
-        .snapAIScrollEdge()
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 

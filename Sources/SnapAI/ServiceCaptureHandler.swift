@@ -16,7 +16,7 @@ extension AppDelegate {
         let action = actionForAutomation(query: userData)
         guard let action else {
             error.pointee = "请在 SnapAI 的「动作与快捷键」中启用对应名称的动作。" as NSString
-            openSettings()
+            showSettings(section: .actions)
             return
         }
         guard let text = serviceText(from: pasteboard) else {

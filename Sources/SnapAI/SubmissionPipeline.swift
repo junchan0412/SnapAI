@@ -69,14 +69,23 @@ final class SubmissionPipeline {
                        retainedImageMimeType: String = "image/png",
                        autoReplaceEnabled: Bool = false,
                        captureMethod: TextCaptureMethod? = nil,
-                       sourceContext: SelectionSourceContext? = nil) -> Bool {
+                       sourceContext: SelectionSourceContext? = nil,
+                       fromWorkspace: Bool = false) -> Bool {
         guard let host else { return false }
         guard let prepared = prepareTextForSubmission(text,
                                                       action: action,
                                                       imageData: imageData,
                                                       imageMimeType: imageMimeType,
                                                       sourceContext: sourceContext) else { return false }
-        host.quickInput.hide()
+        if fromWorkspace {
+            // Only detach the previous selection after the user confirms the preview.
+            host.captureGeneration += 1
+            host.previousApp = nil
+            host.previousSelectionSnapshot = nil
+            host.previousCaptureMethod = nil
+        } else {
+            host.quickInput.hide()
+        }
         host.resultVM.start(text: prepared.text,
                             originalText: originalText,
                             action: action,

@@ -4,6 +4,7 @@ import SnapAILogic
 struct SettingsView: View {
     @ObservedObject var settings: AppSettings
     @ObservedObject var navigation: SettingsNavigationModel
+    let workspaceInput: QuickInputController
     var onChange: () -> Void
     @ObservedObject var pinState: SettingsWindowPinState
     var onPinChange: (Bool) -> Void
@@ -38,7 +39,6 @@ struct SettingsView: View {
                     set: { navigation.select($0) }
                 ),
                 settings: settings,
-                commit: commit,
                 providerName: settings.activeProvider?.name,
                 modelName: settings.model,
                 shortcut: settings.quickPanelHotKey.displayString
@@ -50,7 +50,7 @@ struct SettingsView: View {
                 settingsContentSurface
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(SnapAIVisualEffect(material: .underWindowBackground).allowsHitTesting(false).ignoresSafeArea())
+            .background(SnapAIUI.Surface.canvas.ignoresSafeArea())
         }
         .navigationSplitViewStyle(.balanced)
         .frame(minWidth: 920, idealWidth: 1040, minHeight: 620, idealHeight: 700)
@@ -138,6 +138,9 @@ struct SettingsView: View {
     @ViewBuilder
     private var selectedSectionContent: some View {
         switch navigation.selectedSection.sidebarSection {
+        case .workspace:
+            WorkspaceView(settings: settings, navigation: navigation, input: workspaceInput,
+                          resume: onResumeConversation)
         case .model:
             aiTab
         case .provider:
@@ -147,7 +150,11 @@ struct SettingsView: View {
         case .history:
             if let history = navigation.history {
                 HistoryWindowView(settings: settings, model: history, reopen: onReopenHistory,
-                                  resume: onResumeConversation, onSettingsCommit: commit)
+                                  resume: onResumeConversation, onSettingsCommit: commit,
+                                  editInWorkspace: { entry in
+                                      try workspaceInput.model.prefillFromHistory(entry)
+                                      navigation.select(.workspace)
+                                  })
             }
         case .general:
             generalTab
@@ -192,7 +199,8 @@ struct SettingsView: View {
                                ui: ui,
                                iCloudSyncStatusText: iCloudSyncStatusText,
                                commit: commit,
-                               applyCommit: applyCommit)
+                               applyCommit: applyCommit,
+                               group: $navigation.generalGroup)
     }
 
     private var permissionTab: some View {

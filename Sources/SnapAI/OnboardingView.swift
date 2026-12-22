@@ -22,6 +22,9 @@ struct OnboardingView: View {
                     heroHeader
                     setupChecklistCard
                     shortcutsGrid
+                    Label("发送图片前，可选择只发送识别出的文字。历史保存与脱敏选项在「通用与隐私」中。", systemImage: "lock.shield")
+                        .font(.callout).foregroundStyle(SnapAIUI.Surface.caption)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.horizontal, 32)
                 .padding(.top, 28)
@@ -36,12 +39,12 @@ struct OnboardingView: View {
                     Circle()
                         .fill(isAIConfigurationReady ? SnapAIUI.StatusColor.success : Color.orange)
                         .frame(width: 7, height: 7)
-                    Text(isAIConfigurationReady ? "模型已就绪，随时按下快捷键开始使用。" : "也可稍后从顶部菜单栏图标进入设置。")
+                    Text(isAIConfigurationReady ? "模型已就绪，可以发送第一条提问。" : "可以先写草稿，连接模型后再发送。")
                         .font(SnapAIUI.Typography.metaText)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button(isAIConfigurationReady ? "开始使用" : "稍后配置", action: onFinish)
+                Button("进入工作台", action: onFinish)
                     .buttonStyle(SnapAIPrimaryButtonStyle())
                     .keyboardShortcut(.defaultAction)
             }
@@ -49,7 +52,7 @@ struct OnboardingView: View {
             .padding(.vertical, 16)
         }
         .frame(minWidth: 580, minHeight: 520)
-        .background(SnapAIVisualEffect(material: .underWindowBackground).allowsHitTesting(false).ignoresSafeArea())
+        .background(SnapAIUI.Surface.canvas.ignoresSafeArea())
         .onAppear { permission.refresh() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             permission.refresh()
@@ -62,7 +65,7 @@ struct OnboardingView: View {
             VStack(alignment: .leading, spacing: 5) {
                 Text("欢迎使用 SnapAI")
                     .font(.system(size: 24, weight: .bold))
-                Text("在任意应用中选中文字即可提问、翻译或润色写回；也可随时呼出快捷提问条。")
+                Text("在工作台写下问题、添加图片，或用全局快捷键处理其他应用中的选中文字。")
                     .font(.system(size: 13.5))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -71,7 +74,7 @@ struct OnboardingView: View {
     }
 
     private var setupChecklistCard: some View {
-        SnapAISectionGroup("两步完成初始化") {
+        SnapAISectionGroup("连接与权限") {
             EmptyView()
         } content: {
             setupRow(
@@ -90,8 +93,8 @@ struct OnboardingView: View {
 
             setupRow(
                 step: "2",
-                title: "授予辅助功能权限",
-                detail: "用于跨应用读取选中文字并安全写回；仅用快捷提问时可跳过。",
+                title: "跨应用选取与写回（可选）",
+                detail: "工作台和快捷提问无需辅助功能权限。",
                 ready: permission.axGranted
             ) {
                 Button(permission.axGranted ? "已授权" : "打开系统设置") {
@@ -111,7 +114,7 @@ struct OnboardingView: View {
                     .font(SnapAIUI.Typography.sectionTitle)
                 Spacer()
                 if let onTryQuickInput {
-                    Button("立即体验快捷提问 →", action: onTryQuickInput)
+                    Button("试用快捷提问", action: onTryQuickInput)
                         .buttonStyle(.link)
                         .font(SnapAIUI.Typography.metaText)
                         .disabled(!isAIConfigurationReady)

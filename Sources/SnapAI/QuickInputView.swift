@@ -9,12 +9,15 @@ struct QuickInputView: View {
     var onCapture: (ScreenCaptureMode) -> Void
 
     @State private var editorHeight: CGFloat = 56
+    @State private var confirmClear = false
     @State private var showOCRPreview = false
 
+    let embedded: Bool
     let onHeightChange: (CGFloat) -> Void
 
-    init(model: QuickInputModel, onClose: @escaping () -> Void, onCapture: @escaping (ScreenCaptureMode) -> Void,
+    init(model: QuickInputModel, embedded: Bool = false, onClose: @escaping () -> Void, onCapture: @escaping (ScreenCaptureMode) -> Void,
          onHeightChange: @escaping (CGFloat) -> Void) {
+        self.embedded = embedded
         self.model = model
         self.settings = model.settings
         self.onClose = onClose
@@ -24,6 +27,31 @@ struct QuickInputView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                actionMenu
+                Divider().frame(height: 14)
+                modelMenu
+                Spacer(minLength: 4)
+                if embedded {
+                    if !model.text.isEmpty || model.imagePreview != nil {
+                        Button { confirmClear = true } label: { Image(systemName: "eraser") }
+                            .buttonStyle(SnapAIIconButtonStyle(size: 26, circular: false))
+                            .disabled(model.isCapturing || model.isCropping)
+                            .accessibilityLabel("清空草稿").help("清空文字和附件")
+                    }
+                    Label(settings.privacyPreviewEnabled ? "发送前预览" : "按风险提示", systemImage: "lock.shield")
+                        .font(.callout).foregroundStyle(.secondary)
+                } else {
+                    Button(action: onClose) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 11, weight: .semibold))
+                    }
+                    .buttonStyle(SnapAIIconButtonStyle(size: 24, circular: true))
+                    .help(SnapAIL10n.string("Close Quick Input (Esc)"))
+                    .accessibilityLabel(SnapAIL10n.string("Close Quick Input (Esc)"))
+                }
+            }
+            .padding(.horizontal, 16).padding(.top, 12)
             inputCanvas
 
             if let preview = model.imagePreview {
@@ -63,8 +91,18 @@ struct QuickInputView: View {
         .fixedSize(horizontal: false, vertical: true)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeightChange($0) }
         .onChange(of: model.imagePreview) { showOCRPreview = false }
-        .frame(maxHeight: .infinity, alignment: .top)
-        .snapAIFloatingPanelSurface()
+        .frame(maxHeight: embedded ? nil : .infinity, alignment: .top)
+        .background {
+            if embedded { RoundedRectangle(cornerRadius: 16).fill(SnapAIUI.Surface.content) }
+            else { Color.clear.snapAIFloatingPanelSurface() }
+        }
+        .overlay {
+            if embedded { RoundedRectangle(cornerRadius: 16).strokeBorder(SnapAIUI.Surface.border).allowsHitTesting(false) }
+        }
+        .snapAIConfirmDestructive(isPresented: $confirmClear, title: "清空草稿", message: "将移除工作台中的文字和附件。") {
+            model.text = ""
+            model.clearImage()
+        }
         .sheet(isPresented: $model.isCropping) {
             if let preview = model.imagePreview {
                 QuickInputCropView(image: preview,
@@ -80,32 +118,25 @@ struct QuickInputView: View {
         let placeholderText = model.imagePreview == nil
             ? SnapAIL10n.string("Ask a question, or paste text…")
             : SnapAIL10n.string("What would you like to know about this image?")
-        return HStack(alignment: .top, spacing: 8) {
-            ZStack(alignment: .leading) {
-                QuickPromptEditor(
-                    text: $model.text,
-                    measuredHeight: $editorHeight,
-                    onSubmit: { if model.canSubmit { model.submit() } }
-                )
-                .frame(height: editorHeight)
+        let minimum: CGFloat = embedded ? 96 : 56
+        return ZStack(alignment: .topLeading) {
+            QuickPromptEditor(
+                text: $model.text,
+                measuredHeight: $editorHeight,
+                minHeight: minimum,
+                pasteImage: { if !model.isCapturing { model.pasteImageFromClipboard() } },
+                onSubmit: { if model.canSubmit { model.submit() } }
+            )
+            .frame(height: Swift.max(minimum, editorHeight))
 
-                if model.text.isEmpty {
-                    Text(placeholderText)
-                        .font(.system(size: 15))
-                        .foregroundStyle(.secondary)
-                        .padding(.leading, 4)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
+            if model.text.isEmpty {
+                Text(placeholderText)
+                    .font(.system(size: 15))
+                    .foregroundStyle(.secondary)
+                    .padding(4)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
-
-            Button(action: onClose) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 11, weight: .semibold))
-            }
-            .buttonStyle(SnapAIIconButtonStyle(size: 24, circular: true))
-            .help(SnapAIL10n.string("Close Quick Input (Esc)"))
-            .accessibilityLabel(SnapAIL10n.string("Close Quick Input (Esc)"))
         }
         .padding(.leading, 16)
         .padding(.trailing, 12)
@@ -236,16 +267,19 @@ struct QuickInputView: View {
 
     private var bottomControlBar: some View {
         HStack(spacing: 6) {
-            actionMenu
-            modelMenu
-
-            Divider()
-                .frame(height: 14)
-                .padding(.horizontal, 2)
-
+            Button(action: model.chooseImage) {
+                Image(systemName: "paperclip")
+            }
+            .buttonStyle(SnapAIIconButtonStyle(size: 28, circular: false))
+            .disabled(model.isCapturing)
+            .help("从文件添加图片")
+            .accessibilityLabel("从文件添加图片")
             screenshotMenu
             pasteImageButton
 
+            if !model.text.isEmpty {
+                Text("\(model.text.count) 字").font(.caption).monospacedDigit().foregroundStyle(.secondary)
+            }
             Spacer(minLength: 8)
 
             ViewThatFits(in: .horizontal) {
@@ -302,7 +336,7 @@ struct QuickInputView: View {
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.visible)
-        .frame(maxWidth: 116)
+        .fixedSize()
         .disabled(settings.enabledActions.isEmpty)
         .help(model.currentAction?.name ?? "切换提问动作")
         .accessibilityLabel("当前动作：\(model.currentAction?.name ?? "未选择")")
@@ -338,12 +372,12 @@ struct QuickInputView: View {
                 Text(title)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                    .frame(maxWidth: 108, alignment: .leading)
+                    .frame(maxWidth: embedded ? 228 : 145, alignment: .leading)
             }
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.visible)
-        .frame(maxWidth: 152)
+        .fixedSize()
         .help(settings.modelSelectionTitle)
         .accessibilityLabel("当前模型：\(title)")
     }

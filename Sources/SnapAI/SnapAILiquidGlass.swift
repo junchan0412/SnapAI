@@ -38,7 +38,7 @@ private struct SnapAIGlassCardModifier: ViewModifier {
                         .strokeBorder(SnapAIUI.Surface.border, lineWidth: 0.75)
                 }
         } else {
-            let fillOpacity = colorScheme == .dark ? 0.065 : 0.78
+            let fillOpacity = colorScheme == .dark ? 0.065 : 0.96
             let baseFill = colorScheme == .dark
                 ? Color.white.opacity(fillOpacity)
                 : Color(nsColor: .controlBackgroundColor).opacity(fillOpacity)
@@ -103,9 +103,9 @@ private struct SnapAIFloatingPanelSurfaceModifier: ViewModifier {
                 ZStack {
                     SnapAIVisualEffect(material: .popover, blendingMode: .behindWindow)
                     if colorScheme == .dark {
-                        Color.black.opacity(0.14)
+                        Color.black.opacity(0.32)
                     } else {
-                        Color.white.opacity(0.32)
+                        Color.white.opacity(0.73)
                     }
                 }
                 .allowsHitTesting(false)

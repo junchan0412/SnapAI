@@ -1,17 +1,29 @@
 # SnapAI
 
-SnapAI 是一个 macOS 菜单栏 AI 助手。你可以在支持取词的应用中选中文字,用全局快捷键提问、翻译、润色、总结或解释代码;也可以直接打开快捷提问面板输入文本、粘贴图片或截图。
+SnapAI 是一款原生 macOS 菜单栏 AI 助手。选中文字就能翻译、润色、总结或解释代码，也可以在工作台写问题、附加图片，或接着上次的对话继续。
 
-![SnapAI 2.6 AI 服务商工作台](docs/screenshots/snapai-provider-light.png)
+[下载 SnapAI 3.0.0（Apple Silicon）](https://github.com/junchan0412/SnapAI/releases/download/v3.0.0/SnapAI-v3.0.0.zip) · [发布说明](docs/releases/RELEASE_NOTES_3.0.0.md) · [文档索引](docs/README.md)
 
-## 当前版本 2.6.1
+![工作台的提问区、常用动作和最近记录](docs/screenshots/snapai-workspace-light.png)
+
+## 当前版本 3.0.0
+
+- **在工作台开始。** 从菜单栏或应用内按 ⌘1 打开工作台。选择动作和模型，直接输入、从文件添加图片、粘贴或截图。常用动作按使用频次排列。
+- **从历史继续。** 点击最近记录或收藏查看详情。将完整原文带回工作台编辑时，SnapAI 会保护已有草稿，等你确认发送。要带上多轮上下文，请选择“恢复会话”。
+- **专注阅读。** 在结果窗口按 ⇧⌘F，隐藏原文与追问区，放大正文、收窄行宽。再次按下即可返回。
+- **先看模型会怎么选。** 在“模型与路由”切换动作，比较短文、长文和图片的首选与备用模型。预览只在本机计算，实际请求还会考虑对话内容和隐私设置。
+- **更快找到设置。** 按 ⌘K 搜索取词、隐私、上下文或同步，直接进入对应分组。动作可按名称、分组和启用状态筛选。
+
+![专注阅读模式](docs/screenshots/snapai-reading-dark.png)
+
+## 模型与服务商
 
 - **OpenAI Responses API 与自定义 User-Agent**。任意 OpenAI 兼容服务商可一键切换 `Chat Completions (/chat/completions)` 与 `Responses (/responses)` 模式（支持流式输出、推理摘要、图文多轮对话与用量统计）；支持为每个服务商自定义 `User-Agent`（内置常用预设），统一应用于对话、测活与拉取模型。
 - **独立 AI 服务商工作台**。左侧服务商列表支持搜索、状态筛选、拖拽调整回退优先级、一键全检与快速开关；右侧提供 API Key 安全显隐/粘贴、实时最终请求 URL 预览（支持「保持原路径」或尾部 `#`）、延迟测活与分类错误诊断。
 - **Google Gemini 原生协议与 16 家预设商店**。原生支持 Gemini 流式输出、思考链、视觉输入与用量统计；内置 OpenAI、Anthropic、Gemini、DeepSeek、OpenRouter、Groq、xAI、硅基流动、Kimi、智谱 GLM、阿里云百炼、火山引擎豆包、Ollama、LM Studio、Apple 本机模型等可搜索预设。
 - **精选模型、目录弹窗与自定义请求头**。支持按系列分组与能力筛选模型目录、一键启用推荐模型、加密保存敏感自定义 HTTP 请求头、一键克隆服务商与本机回环免占位 Key，服务商上限 32。
 
-见 [2.6.1 发布说明](docs/releases/RELEASE_NOTES_2.6.1.md) 和 [2.6.0 发布说明](docs/releases/RELEASE_NOTES_2.6.0.md)。
+协议和接入细节见 [2.6.1 发布说明](docs/releases/RELEASE_NOTES_2.6.1.md) 和 [2.6.0 发布说明](docs/releases/RELEASE_NOTES_2.6.0.md)。
 开发资料从 [文档索引](docs/README.md) 进入；上一轮工程检查见 [项目报告](docs/reports/PROJECT_HEALTH_2026-10-25.md)，后续安排见 [路线图](docs/roadmap/ROADMAP_2026-10-25.md)。历次版本记录见 [归档索引](docs/archive/README.md)。
 
 ![SnapAI 模型与路由](docs/screenshots/snapai-model-light.png)
@@ -22,7 +34,7 @@ SnapAI 是一个 macOS 菜单栏 AI 助手。你可以在支持取词的应用�
 
 - macOS 14 Sonoma 或更高版本；当前预编译发布包面向 Apple Silicon
 - 一个可用的 AI 服务,例如 OpenAI、DeepSeek、Claude、Ollama 或 LM Studio
-- 辅助功能权限,用于读取选中文字、触发复制兜底和写回结果
+- 跨应用取词、复制兜底与写回需要辅助功能权限。仅使用工作台或快捷提问输入内容时可跳过授权。截图另需屏幕录制权限。
 
 ## 快速安装
 
@@ -42,13 +54,9 @@ xattr -cr ~/Applications/SnapAI.app
 open ~/Applications/SnapAI.app
 ```
 
-4. 首次启动后授予辅助功能权限:
-
-```text
-系统设置 -> 隐私与安全性 -> 辅助功能 -> 勾选 SnapAI
-```
-
-5. 点击菜单栏 SnapAI 图标,打开设置页,配置 AI 供应商、API Key 和模型。
+4. 从引导页进入“AI 服务商”，选择本机或云端服务，按需填写 API Key 并启用模型。到“模型与路由”确认默认模型。
+5. 在工作台输入问题，按 Return 发送，按 Shift 或 Option 加 Return 换行。工作台与快捷提问各有独立草稿。关闭主窗口后工作台草稿仍在，退出应用后不保留。
+6. 如需处理其他应用中的选区，在“系统设置 → 隐私与安全性 → 辅助功能”中允许 SnapAI。可到“权限与诊断”检查授权状态。
 
 ## 为什么需要 xattr -cr
 
@@ -62,6 +70,9 @@ SnapAI 当前没有 Apple Developer ID,也没有 Apple notarization。浏览器�
 
 | 动作 | 快捷键 | 说明 |
 | --- | --- | --- |
+| 打开工作台 | `Command + 1` | SnapAI 在前台时使用，命令面板打开时由面板处理 |
+| 打开模型设置 | `Command + ,` | SnapAI 在前台时使用 |
+| 切换专注阅读 | `Shift + Command + F` | 在结果窗口使用 |
 | 提问 | `Option + A` | 对选中文字提问或解释 |
 | 翻译 | `Option + T` | 中英互译,只输出翻译结果 |
 | 润色 | `Option + P` | 润色选中文字,默认进入替换确认 |
@@ -106,7 +117,7 @@ SnapAI 当前没有 Apple Developer ID,也没有 Apple notarization。浏览器�
 - Shortcuts 默认返回 AI 正文，也可选择 JSON 接收结果或稳定错误码，支持超时与取消。配置与错误格式见 [App Intents](docs/guides/APP_INTENTS.md)。
 - 使用统计区分 API 返回的 token、手工单价估算费用和缺失用量，提供 TTFT、按日统计及月预算提醒。预算不是强制限额；严格兼容端点可关闭“请求 token 用量”；开启时正文确认完成后最多等2秒收集尾部usage。
 
-- 会话仅在允许保存完整历史时保存在本机 SQLite；恢复全部轮次和原图不自动发送请求。可从已保存回复创建分支，手工确认摘要后压缩后续请求上下文并随时撤销。OCR-only 原图不会因恢复而上传。恢复会话不绑定旧文档，需复制结果或重新取词后写回。历史窗口的“恢复会话”入口可跨重启继续。
+- 会话仅在允许保存完整历史时保存在本机 SQLite；恢复全部轮次和原图不自动发送请求。可从已保存回复创建分支，手工确认摘要后压缩后续请求上下文并随时撤销。OCR-only 原图不会因恢复而上传。恢复会话不绑定旧文档，需复制结果或重新取词后写回。工作台和历史页的“恢复会话”入口可跨重启继续。
 
 以上能力由 2.1.0 提供；模型输出质量、低版本系统和完整辅助功能人工验收的限制见发布说明。实施状态与验收证据见 [路线清单](docs/reports/IMPLEMENTATION_TRACKER_2026-10-02.md)、[固定任务与跨应用验收](docs/roadmap/ROADMAP_ACCEPTANCE_2026-10-04.md)和[性能记录](docs/roadmap/ROADMAP_PERFORMANCE_2026-10-04.md)。
 
@@ -162,7 +173,7 @@ SnapAI 的主链路是:
 
 ## 隐私与历史
 
-SnapAI 支持:
+在“通用与隐私 → 隐私”中配置发送前预览和脱敏规则。“上下文”分组用于管理上下文包，“同步与迁移”提供配置管理。
 
 - 发送前预览将提交给 AI 的内容
 - 本地脱敏规则和规则测试
@@ -193,6 +204,7 @@ SnapAI 也支持 `snapai://` URL Scheme。常用示例:
 snapai://run?action=总结&text=需要处理的文本
 snapai://translate?lang=en&text=你好
 snapai://quick?action=翻译&text=预填内容
+snapai://settings/workspace # 打开工作台，不发送请求
 snapai://settings/ai        # 兼容旧链,打开 AI 模型页
 snapai://settings/provider  # 打开 AI 供应商页
 snapai://history

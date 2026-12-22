@@ -14,6 +14,11 @@ extension AppDelegate {
             shortcutText: settings.quickPanelHotKey.displayString,
             perform: { [weak self] in self?.toggleQuickInput() }
         ))
+        items.append(CommandPaletteItem(
+            id: "workspace", title: "打开工作台", subtitle: "提问、附加图片或查阅最近记录",
+            systemImage: SettingsSection.workspace.icon, keywords: "workspace home 工作台 首页",
+            shortcutText: "⌘1", perform: { [weak self] in self?.showSettings(section: .workspace) }
+        ))
         if let descriptor = WriteBackCommandFactory.undoDescriptor(
             for: lastWriteBackRecord?.writeBackCommandInput
         ) {
@@ -104,6 +109,19 @@ extension AppDelegate {
         appendActionTemplateCommandPaletteItems(to: &items)
         appendHistoryExportCommandPaletteItems(to: &items)
         appendHistoryContextCommandPaletteItems(to: &items)
+        let groups: [(GeneralSettingsGroup, String, String, String)] = [
+            (.behavior, "behavior", "取词策略与打字机速度", "capture typewriter"),
+            (.privacy, "privacy", "发送前预览与隐私脱敏", "privacy redaction"),
+            (.context, "context", "管理上下文包", "context profile"),
+            (.config, "config", "iCloud 同步与配置迁移", "icloud import export")
+        ]
+        for (group, id, detail, keywords) in groups {
+            items.append(CommandPaletteItem(
+                id: "settings-" + id, title: group.rawValue + "设置", subtitle: detail,
+                systemImage: "gearshape", keywords: "settings 通用 " + keywords,
+                perform: { [weak self] in self?.windowCoordinator.showGeneralSettings(group) }
+            ))
+        }
         items.append(contentsOf: [
             CommandPaletteItem(
                 id: "history-window",
@@ -120,7 +138,7 @@ extension AppDelegate {
                 systemImage: "gearshape",
                 keywords: "settings preferences 设置 偏好",
                 shortcutText: "⌘,",
-                perform: { [weak self] in self?.openSettings() }
+                perform: { [weak self] in self?.showSettings(section: .model) }
             ),
             CommandPaletteItem(
                 id: "settings-ai",
@@ -148,11 +166,11 @@ extension AppDelegate {
             ),
             CommandPaletteItem(
                 id: "settings-general",
-                title: "通用与隐私设置",
-                subtitle: "工作模式、取词策略、隐私脱敏、上下文包与云同步",
+                title: "通用设置",
+                subtitle: "工作模式与应用图标外观",
                 systemImage: "slider.horizontal.3",
-                keywords: "settings preferences general privacy redaction context icloud dock 通用 隐私 脱敏 上下文",
-                perform: { [weak self] in self?.showSettings(section: .general) }
+                keywords: "settings preferences general dock appearance 通用 外观",
+                perform: { [weak self] in self?.windowCoordinator.showGeneralSettings(.appearance) }
             ),
             CommandPaletteItem(
                 id: "settings-window-pin",

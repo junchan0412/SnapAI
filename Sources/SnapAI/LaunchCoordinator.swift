@@ -95,14 +95,10 @@ final class LaunchCoordinator {
             host?.reloadAfterSettingsChange()
         }
 
-        // 首次启动:显示引导;否则按需提示权限
+        // 无需跨应用取词的用户可以跳过授权，重新启动时不再反复提示。
         if !host.settings.onboardingDone {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak host] in
                 host?.showOnboarding()
-            }
-        } else if !TextCapture.hasAccessibilityPermission() {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                _ = TextCapture.hasAccessibilityPermission(prompt: true)
             }
         }
     }
@@ -140,7 +136,22 @@ final class LaunchCoordinator {
     private func assemblePanels(host: AppDelegate) {
         host.quickInputModel = QuickInputModel(settings: host.settings)
         host.quickInputModel.actionID = host.settings.enabledActions.first?.id ?? ""
-        host.quickInputModel.onSubmit = { [weak host] text, action, imageData, imageMimeType in   // #3 imageData
+        let workspace = host.windowCoordinator.workspaceInput.model
+        workspace.onSubmit = { [weak host, weak workspace] text, action, data, mime in
+            guard let host, let workspace else { return false }
+            guard !host.resultVM.isGenerating else {
+                workspace.showTransientStatus("正在生成回答，请稍后再发送。")
+                return false
+            }
+            guard host.settings.providers.contains(where: AIRequestRouter.isProviderRequestReady) else {
+                workspace.showTransientStatus("请先配置服务商并启用模型。")
+                return false
+            }
+            return host.runQuickInput(text: text, action: action, imageData: data, imageMimeType: mime,
+                                      retainedImageData: workspace.imageData,
+                                      retainedImageMimeType: workspace.imageMimeType, fromWorkspace: true)
+        }
+        host.quickInputModel.onSubmit = { [weak host] text, action, imageData, imageMimeType in
             host?.runQuickInput(text: text,
                                 action: action,
                                 imageData: imageData,

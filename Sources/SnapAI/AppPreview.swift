@@ -85,6 +85,7 @@ final class AppPreviewDelegate: NSObject, NSApplicationDelegate {
         settings.onboardingDone = true
         settings.history = Self.historyEntries
         settings.actionUsageCounts = ["提问": 42, "翻译": 26, "润色": 18, "总结": 12]
+        if surface == "empty-workspace" { settings.providers = []; settings.history = [] }
         if surface == "empty-history" { settings.history = [] }
         if surface == "empty-settings" { settings.providers = [] }
         windows = WindowCoordinator(
@@ -92,9 +93,14 @@ final class AppPreviewDelegate: NSObject, NSApplicationDelegate {
             onSettingsChange: { [weak self] in self?.applyPreviewIcon(defaultIsDark: dark) },
             onTryQuickInput: { [weak self] in self?.showQuickInput() }
         )
+        windows?.workspaceInput.model.onSubmit = { [weak self] _, _, _, _ in
+            self?.showResult()
+            return true
+        }
         windows?.onReopenHistoryEntry = { [weak self] _ in self?.showResult() }
         switch surface {
         case "result": showResult()
+        case "reading": showResult(reading: true)
         case "result-stream": showResult(streaming: true)
         case "result-long-10000", "result-long-40000", "result-long-100000":
             showResult(characterCount: Int(surface.split(separator: "-").last ?? "10000"))
@@ -105,7 +111,7 @@ final class AppPreviewDelegate: NSObject, NSApplicationDelegate {
         case "welcome": windows?.showOnboarding()
         case "actions": windows?.showSettings(section: .actions)
         case "provider": windows?.showSettings(section: .provider)
-        case "model": windows?.showSettings(section: .model)
+        case "model", "settings", "empty-settings": windows?.showSettings(section: .model)
         case "general": windows?.showSettings(section: .general)
         case "permission", "health": windows?.showSettings(section: .permission)
         case "diff":
@@ -115,7 +121,7 @@ final class AppPreviewDelegate: NSObject, NSApplicationDelegate {
         if arguments.contains("--compact"), let window = NSApp.keyWindow {
             let size: NSSize
             switch surface {
-            case "result", "result-stream", "result-long-10000", "result-long-40000", "result-long-100000":
+            case "reading", "result", "result-stream", "result-long-10000", "result-long-40000", "result-long-100000":
                 size = NSSize(width: 480, height: 480)
             case "quick": size = NSSize(width: 500, height: 148)
             case "commands": size = NSSize(width: 500, height: 340)
@@ -158,14 +164,14 @@ final class AppPreviewDelegate: NSObject, NSApplicationDelegate {
         NSApp.mainMenu = menu
     }
 
-    private func showResult(streaming: Bool = false, characterCount: Int? = nil) {
+    private func showResult(reading: Bool = false, streaming: Bool = false, characterCount: Int? = nil) {
         let document = characterCount.map(Self.longOutput) ?? Self.output
         let vm = ResultViewModel(settings: settings)
         vm.action = settings.enabledActions.first { $0.name == AIAction.summarizeName } ?? AIAction()
         vm.sourceText = Self.source
         vm.activeProviderName = "OpenAI"
         vm.activeModelName = "gpt-4.1"
-        result = FloatingPanelController(vm: vm, onOpenAISettings: { [weak self] in self?.windows?.openSettings() })
+        result = FloatingPanelController(vm: vm, onOpenAISettings: { [weak self] in self?.windows?.showSettings(section: .model) })
         result?.show()
         logPreviewEvent("window-presented", characters: document.count)
         if streaming {
@@ -173,6 +179,7 @@ final class AppPreviewDelegate: NSObject, NSApplicationDelegate {
         } else {
             _ = vm.streamingCoordinator.appendContentToken(document, extractsThinkTags: false)
             vm.output = document
+            vm.focusReading = reading
             vm.conversationSession = ConversationSession(action: vm.action, sourceText: Self.source,
                 messages: [ConversationMessage(ChatMessage(role: .user, content: Self.source)),
                            ConversationMessage(ChatMessage(role: .assistant, content: document),
@@ -284,7 +291,7 @@ final class AppPreviewDelegate: NSObject, NSApplicationDelegate {
              CommandPaletteItem(scope: .actions, id: "polish", title: "润色", subtitle: "让表达清晰自然，确认后写回", systemImage: "pencil.line", keywords: "改写", shortcutText: "⌥ P", perform: { self?.showResult() }),
              CommandPaletteItem(scope: .models, id: "model", title: "切换到 gpt-4.1", subtitle: "OpenAI", systemImage: "cpu", keywords: "模型", perform: { self?.windows?.showSettings(section: .model) }),
              CommandPaletteItem(scope: .recent, id: "history", title: "如何让团队协作更高效？", subtitle: "提问 · gpt-4.1", systemImage: "clock.arrow.circlepath", keywords: "记录", perform: { self?.windows?.showSettings(section: .history) }),
-             CommandPaletteItem(id: "settings", title: "AI 模型设置", subtitle: "管理供应商、模型和路由策略", systemImage: "cpu", keywords: "设置", perform: { self?.windows?.openSettings() })]
+             CommandPaletteItem(id: "settings", title: "AI 模型设置", subtitle: "管理供应商、模型和路由策略", systemImage: "cpu", keywords: "设置", perform: { self?.windows?.showSettings(section: .model) })]
         }
         commands?.show()
     }

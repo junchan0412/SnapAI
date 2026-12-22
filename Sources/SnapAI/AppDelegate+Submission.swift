@@ -38,7 +38,8 @@ extension AppDelegate {
                        retainedImageMimeType: String = "image/png",
                        autoReplaceEnabled: Bool = false,
                        captureMethod: TextCaptureMethod? = nil,
-                       sourceContext: SelectionSourceContext? = nil) -> Bool {
+                       sourceContext: SelectionSourceContext? = nil,
+                       fromWorkspace: Bool = false) -> Bool {
         submissionPipeline.runQuickInput(text: text,
                                          action: action,
                                          originalText: originalText,
@@ -48,7 +49,8 @@ extension AppDelegate {
                                          retainedImageMimeType: retainedImageMimeType,
                                          autoReplaceEnabled: autoReplaceEnabled,
                                          captureMethod: captureMethod,
-                                         sourceContext: sourceContext)
+                                         sourceContext: sourceContext,
+                                         fromWorkspace: fromWorkspace)
     }
 
     func prepareTextForSubmission(_ text: String,

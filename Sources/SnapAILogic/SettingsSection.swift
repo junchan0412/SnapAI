@@ -2,6 +2,7 @@ import Foundation
 import CoreGraphics
 
 public enum SettingsSection: String, CaseIterable, Identifiable, Hashable {
+    case workspace
     case model
     case provider
     case actions
@@ -13,7 +14,7 @@ public enum SettingsSection: String, CaseIterable, Identifiable, Hashable {
 
     /// 主侧栏展示的导航项（服务商管理为独立工作台，与模型/路由解耦）。
     public static let sidebarSections: [SettingsSection] = [
-        .model, .provider, .actions, .history, .general, .permission
+        .workspace, .history, .model, .provider, .actions, .general, .permission
     ]
 
     /// 对应到主侧栏的规范分区。
@@ -32,6 +33,7 @@ public enum SettingsSection: String, CaseIterable, Identifiable, Hashable {
 
     public var titleKey: String {
         switch self {
+        case .workspace: return "Workspace"
         case .model: return "AI Model"
         case .provider: return "AI Providers"
         case .actions: return "Actions"
@@ -43,6 +45,7 @@ public enum SettingsSection: String, CaseIterable, Identifiable, Hashable {
 
     public var title: String {
         switch self {
+        case .workspace: return "工作台"
         case .model: return "模型与路由"
         case .provider: return "AI 服务商"
         case .actions: return "动作与快捷键"
@@ -54,6 +57,7 @@ public enum SettingsSection: String, CaseIterable, Identifiable, Hashable {
 
     public var icon: String {
         switch self {
+        case .workspace: return "square.grid.2x2"
         case .model: return "cpu"
         case .provider: return "network"
         case .actions: return "sparkles.rectangle.stack"
@@ -65,6 +69,8 @@ public enum SettingsSection: String, CaseIterable, Identifiable, Hashable {
 
     public var subtitle: String {
         switch self {
+        case .workspace:
+            return "提问、处理文本与图片，或继续之前的工作"
         case .model:
             return "工作模型、智能路由策略与用量概览"
         case .provider:
@@ -82,6 +88,7 @@ public enum SettingsSection: String, CaseIterable, Identifiable, Hashable {
 
     public var tabWidth: CGFloat {
         switch self {
+        case .workspace: return 88
         case .model: return 96
         case .provider: return 96
         case .actions: return 96

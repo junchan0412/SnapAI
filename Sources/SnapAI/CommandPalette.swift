@@ -200,6 +200,7 @@ struct CommandPaletteView: View {
     var onClose: () -> Void
     let onSearchHistory: () -> Void
     let onRun: (CommandPaletteItem) -> Void
+    @State private var hoveredID: String?
     @FocusState private var searching: Bool
 
     private var filteredItems: [CommandPaletteItem] { model.filteredItems }
@@ -367,11 +368,17 @@ struct CommandPaletteView: View {
             .background {
                 if isSelected {
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(Color.accentColor.opacity(0.13))
+                        .fill(Color.accentColor.opacity(0.16))
+                } else if hoveredID == item.id {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous).fill(SnapAIUI.Surface.control)
                 }
             }
         }
         .buttonStyle(.plain)
+        .onHover { inside in
+            if inside { hoveredID = item.id }
+            else if hoveredID == item.id { hoveredID = nil }
+        }
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 

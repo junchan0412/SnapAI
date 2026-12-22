@@ -107,6 +107,8 @@ package enum AutomationSettingsSectionSelection {
     static func lookup(_ query: String?) -> SettingsSection? {
         guard let key = query?.trimmedNonEmpty?.automationLookupKey else { return nil }
         switch key {
+        case "workspace", "home", "工作台", "首页":
+            return .workspace
         case "ai", "model", "models", "routing", "route", "autoroute", "fallback", "llm", "api", "apikey", "keychain", "ai模型", "模型", "路由":
             return .model
         case "provider", "providers", "endpoint", "endpoints", "key", "keys", "供应商", "服务商", "端点":

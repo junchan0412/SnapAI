@@ -8,6 +8,7 @@ struct HistoryWindowView: View {
     var reopen: (HistoryEntry) -> Void
     var resume: ((ConversationSession) -> Void)? = nil
     let onSettingsCommit: () -> Void
+    var editInWorkspace: ((HistoryEntry) throws -> Void)?
 
     @State private var showConversationLibrary = false
     @State private var showRetentionSettings = false
@@ -16,7 +17,6 @@ struct HistoryWindowView: View {
     @FocusState private var focusedTagID: String?
     @FocusState private var searchFocused: Bool
     @State private var pendingDeleteEntry: HistoryEntry?
-    @State private var selectedEntryID: String?
     @State private var showFilters = false
     @State private var showSource = false
 
@@ -50,8 +50,8 @@ struct HistoryWindowView: View {
             showSource = false
         }
         .onChange(of: presentation.entries.map(\.id)) { _, ids in
-            if let selectedEntryID, !ids.contains(selectedEntryID) {
-                self.selectedEntryID = ids.first
+            if let selected = model.selectedEntryID, !ids.contains(selected) {
+                model.selectedEntryID = ids.first
             }
         }
         .onDisappear { commitTagDrafts(except: nil) }
@@ -102,7 +102,7 @@ struct HistoryWindowView: View {
     }
 
     private func selectedEntry(in presentation: HistoryWindowPresentation) -> HistoryEntry? {
-        presentation.entries.first { $0.id == selectedEntryID } ?? presentation.entries.first
+        presentation.entries.first { $0.id == model.selectedEntryID } ?? presentation.entries.first
     }
 
     private func historyToolbar(presentation: HistoryWindowPresentation) -> some View {
@@ -384,7 +384,7 @@ struct HistoryWindowView: View {
     private func historyList(presentation: HistoryWindowPresentation) -> some View {
         List(selection: Binding(
             get: { selectedEntry(in: presentation)?.id },
-            set: { selectedEntryID = $0 }
+            set: { model.selectedEntryID = $0 }
         )) {
             ForEach(presentation.entries) { entry in
                 VStack(alignment: .leading, spacing: 5) {
@@ -549,6 +549,19 @@ struct HistoryWindowView: View {
                 .snapAIGlassField(radius: 6)
 
                 Spacer()
+
+                if let editInWorkspace {
+                    Button {
+                        do { try editInWorkspace(entry) }
+                        catch { operationCoordinator.showError(error.localizedDescription) }
+                    } label: {
+                        Image(systemName: "square.and.pencil")
+                    }
+                    .buttonStyle(SnapAIIconButtonStyle(size: 28, circular: false))
+                    .disabled(!entry.canReopen || settings.historyContentStorage != .full)
+                    .help("在工作台编辑原文，不会自动发送")
+                    .accessibilityLabel("在工作台编辑原文")
+                }
 
                 Button {
                     reopen(entry)

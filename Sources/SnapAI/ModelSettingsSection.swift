@@ -31,6 +31,7 @@ struct ModelSettingsSection: View {
         ScrollView {
             VStack(alignment: .leading, spacing: SnapAIUI.looseSpacing) {
                 aiOverviewCard
+                RoutingPreviewView(settings: settings)
                 providerOverviewCard
                 usageCard
             }
@@ -93,7 +94,7 @@ struct ModelSettingsSection: View {
 
             SnapAISettingRow(
                 title: "根据动作与内容自动选模",
-                subtitle: routingPreviewText,
+                subtitle: "按动作、输入长度与图片能力排列候选模型。",
                 icon: "point.3.connected.trianglepath.dotted",
                 iconTint: .purple
             ) {
@@ -124,7 +125,7 @@ struct ModelSettingsSection: View {
 
             SnapAISettingRow(
                 title: "请求失败时自动尝试备用模型",
-                subtitle: "当首选服务超时或报错时，按「AI 服务商」中的顺序平滑切换。",
+                subtitle: "遇到可重试的错误时，按路由顺序尝试其他可用模型。",
                 icon: "arrow.triangle.2.circlepath",
                 iconTint: .green
             ) {
@@ -139,7 +140,7 @@ struct ModelSettingsSection: View {
     }
 
     private var providerOverviewCard: some View {
-        SnapAISectionGroup("已接入的 AI 服务商", subtitle: "在独立工作台管理密钥、端点、连通性测活与模型目录") {
+        SnapAISectionGroup("已接入的 AI 服务商", subtitle: "管理密钥、端点和模型目录，测试连接状态。") {
             Button {
                 navigation.openProvider(settings.activeProvider?.id)
             } label: {
@@ -178,8 +179,8 @@ struct ModelSettingsSection: View {
 
                 if !settings.providers.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(settings.providers.prefix(8)) { provider in
+                        LazyHStack(spacing: 8) {
+                            ForEach(settings.providers) { provider in
                                 let readiness = AIRequestRouter.providerReadiness(provider)
                                 Button {
                                     navigation.openProvider(provider.id)
@@ -266,23 +267,6 @@ struct ModelSettingsSection: View {
         .buttonStyle(SnapAISecondaryButtonStyle(compact: true))
     }
 
-    private var routingPreviewText: String {
-        let action = settings.enabledActions.first ?? settings.actions.first ?? AIAction(name: "提问")
-        let sampleText = settings.activeContextProfile?.content ?? ""
-        let routes = AIRequestRouter.candidates(settings: settings,
-                                                action: action,
-                                                sourceText: sampleText,
-                                                hasImage: false,
-                                                routingTextCharacterCount: max(sampleText.count, 1_200))
-        guard let first = routes.first else {
-            return "当前无可用路由，请前往「AI 服务商」检查密钥与模型启用状态。"
-        }
-        if settings.autoRouteEnabled {
-            return "当前策略（\(settings.routingPreference.rawValue)）优先路由至 \(first.diagnosticProviderName) / \(first.diagnosticModelName)"
-        }
-        return "开启后按任务复杂度与图片能力自动匹配最佳模型。"
-    }
-
     private func menuLabel(_ text: String) -> some View {
         HStack(spacing: 5) {
             Text(text)
@@ -297,5 +281,68 @@ struct ModelSettingsSection: View {
 
     private var usageCard: some View {
         RequestUsageDashboardView(settings: settings)
+    }
+}
+
+private struct RoutingPreviewView: View {
+    @ObservedObject var settings: AppSettings
+    @State private var actionID = ""
+    @State private var sample = Sample.short
+
+    private enum Sample: String, CaseIterable {
+        case short = "短文", long = "长文", image = "图片"
+        var count: Int { self == .long ? 40_000 : 300 }
+    }
+
+    var body: some View {
+        let actions = settings.enabledActions
+        let selected = actions.first { $0.id == actionID } ?? actions.first
+        SnapAISectionGroup("路由预览", subtitle: "仅在本机试算。实际请求还会检查上下文、模型能力与隐私设置。") {
+            Picker("示例输入", selection: $sample) {
+                ForEach(Sample.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            .labelsHidden().pickerStyle(.segmented).frame(width: 155)
+        } content: {
+            VStack(alignment: .leading, spacing: 10) {
+                if let selected {
+                    let routes = AIRequestRouter.candidates(
+                        settings: settings, action: selected, sourceText: "", hasImage: sample == .image,
+                        routingTextCharacterCount: sample.count, routingMetrics: RoutingMetricsStore.shared.snapshot()
+                    )
+                    HStack {
+                        Picker("动作", selection: Binding(get: { selected.id }, set: { actionID = $0 })) {
+                            ForEach(actions) { Text($0.name).tag($0.id) }
+                        }.frame(maxWidth: 214)
+                        Spacer()
+                        Text(sample == .image ? "300 字和一张图片" : "\(sample.count) 字")
+                            .foregroundStyle(.secondary)
+                    }
+                    if routes.isEmpty {
+                        Text("暂无候选模型，请检查服务商和模型配置。")
+                    }
+                    ForEach(routes.prefix(settings.fallbackEnabled ? 3 : 1)) { route in
+                        routeRow(route, first: route.id == routes.first?.id)
+                    }
+                } else {
+                    Text("启用一个动作后即可预览路由。")
+                }
+            }
+            .padding(14)
+        }
+    }
+
+    private func routeRow(_ route: AIRequestRoute, first: Bool) -> some View {
+        let ready = settings.providers.first { $0.id == route.providerID }.map(AIRequestRouter.isProviderRequestReady) == true
+        let warning = !ready ? "服务商未就绪" : sample == .image && !route.capability.supportsVision ? "未标明支持图片" : nil
+        return HStack(spacing: 10) {
+            Text(first ? "首选" : "备用").foregroundStyle(first ? Color.accentColor : .secondary)
+            Image(systemName: route.isLocalEndpoint ? "desktopcomputer" : "cloud")
+                .accessibilityLabel(route.isLocalEndpoint ? "本机" : "远程")
+            Text("\(route.diagnosticProviderName) / \(route.diagnosticModelName)")
+                .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+            Spacer(minLength: 0)
+            Text(warning ?? route.diagnosticReason).foregroundStyle(warning == nil ? SnapAIUI.Surface.caption : SnapAIUI.StatusColor.warning)
+                .font(SnapAIUI.Typography.metaText).lineLimit(2)
+        }.help(route.diagnosticReason)
     }
 }

@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 import SwiftUI
 import SnapAILogic
 
@@ -70,6 +71,15 @@ final class QuickInputModel: ObservableObject {
         if let incoming { text = incoming }
     }
 
+    func prefillFromHistory(_ entry: HistoryEntry) throws {
+        guard settings.historyContentStorage == .full, let source = entry.reopenSourceText else {
+            throw SnapAIIntentError.emptyInput("此记录没有可用的完整原文。")
+        }
+        let action = settings.enabledActions.first { $0.name == entry.actionName }
+        try prefill(text: source, action: action)
+        if action == nil { showTransientStatus("原动作不可用，请确认当前动作后再发送。", autoDismiss: 4) }
+    }
+
     func submit() {
         guard !didJustSend, !isCropping else { return }
         guard !isCapturing else {
@@ -83,8 +93,10 @@ final class QuickInputModel: ObservableObject {
             return
         }
         guard let act = currentAction else { return }
+        transientWork?.cancel()
+        transientStatus = nil
         guard onSubmit?(submission.text, act, submission.imageData, submission.imageMimeType) == true else {
-            showTransientStatus("已保留草稿")
+            if transientStatus == nil { showTransientStatus("已保留草稿") }
             return
         }
         text = ""
@@ -118,7 +130,18 @@ final class QuickInputModel: ObservableObject {
         imageWarning = nil
     }
 
-    /// 从剪贴板读取图片(#3)
+    func chooseImage() {
+        let picker = NSOpenPanel()
+        picker.allowedContentTypes = [.png, .jpeg, .heic, .tiff, .webP, .gif]
+        picker.allowsMultipleSelection = false
+        guard picker.runModal() == .OK, let url = picker.url else { return }
+        guard let image = NSImage(contentsOf: url), let payload = image.snapAIOptimizedData() else {
+            showTransientStatus("图片无法读取或过大，请换一张图片。", autoDismiss: 4)
+            return
+        }
+        attachImage(payload)
+    }
+
     func pasteImageFromClipboard() {
         guard let image = NSPasteboard.general
             .readObjects(forClasses: [NSImage.self], options: nil)?.first as? NSImage else {
@@ -265,7 +288,9 @@ final class QuickInputController: NSObject, NSWindowDelegate {
     }
 
     /// #3 截图:隐藏所有窗口 → 等300ms → 后台运行 screencapture → 重新显示
-    private func captureScreen(mode: ScreenCaptureMode) {
+    var onCaptureFinished: (() -> Void)?
+
+    func captureScreen(mode: ScreenCaptureMode) {
         guard !model.isCapturing else { return }
         model.isCapturing = true
         guard ScreenCapturePermission.isGranted() else {
@@ -353,7 +378,7 @@ final class QuickInputController: NSObject, NSWindowDelegate {
         case .failure(let error):
             presentScreenCaptureFailure(error)
         }
-        show()
+        if let onCaptureFinished { onCaptureFinished() } else { show() }
     }
 
     private nonisolated static func imagePayloadFailureReason(data: Data) -> ScreenCaptureFailureDiagnostic.Reason {

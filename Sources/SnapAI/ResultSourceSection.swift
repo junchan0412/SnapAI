@@ -28,7 +28,7 @@ struct ResultSourceSection: View {
                     if !isExpanded {
                         Text(preview.isEmpty ? (hasImage ? "含图片附件，点击查看或补充说明" : "点击展开输入原文") : preview)
                             .font(SnapAIUI.Typography.metaText)
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(SnapAIUI.Surface.caption)
                             .lineLimit(1)
                             .truncationMode(.tail)
                     }

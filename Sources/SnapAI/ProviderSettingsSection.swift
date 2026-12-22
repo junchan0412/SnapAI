@@ -67,7 +67,7 @@ struct ProviderSettingsSection: View {
             }
             guard !trimmed.isEmpty else { return true }
             let host = provider.displayHost ?? ""
-            let models = provider.models.prefix(24).map(\.name).joined(separator: " ")
+            let models = provider.models.map(\.name).joined(separator: " ")
             let haystack = "\(provider.name) \(host) \(provider.apiProtocol.rawValue) \(models)".lowercased()
             return trimmed.split(whereSeparator: \.isWhitespace).allSatisfy { haystack.contains($0) }
         }

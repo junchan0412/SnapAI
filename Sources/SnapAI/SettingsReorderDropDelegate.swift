@@ -100,6 +100,7 @@ struct SettingsReorderDropModifier<Item: Identifiable>: ViewModifier where Item.
     @Binding var items: [Item]
     let contentType: UTType
     var dropTargetID: Binding<String?> = .constant(nil)
+    var allowReorder = true
     let commit: () -> Void
 
     func body(content: Content) -> some View {
@@ -109,6 +110,7 @@ struct SettingsReorderDropModifier<Item: Identifiable>: ViewModifier where Item.
     }
 
     private func canDrop(_ payload: [String]) -> Bool {
+        guard allowReorder else { return false }
         let prefix = "\(contentType.identifier):"
         guard payload.count == 1, let value = payload.first, value.hasPrefix(prefix) else { return false }
         let sourceID = String(value.dropFirst(prefix.count))
@@ -117,6 +119,7 @@ struct SettingsReorderDropModifier<Item: Identifiable>: ViewModifier where Item.
 
 
     func moveItem(_ payload: [String]) -> Bool {
+        guard allowReorder else { return false }
         let prefix = "\(contentType.identifier):"
         guard payload.count == 1, let value = payload.first, value.hasPrefix(prefix) else { return false }
         let sourceID = String(value.dropFirst(prefix.count))

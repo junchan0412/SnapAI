@@ -48,6 +48,7 @@ final class ResultViewModel: ObservableObject {
         }
         set { thinkingState.replace(with: newValue) }
     }
+    @Published var focusReading = false
     @Published var showThinking: Bool = false
     @Published var showRouteDetails: Bool = false
 
@@ -455,6 +456,7 @@ final class ResultViewModel: ObservableObject {
     // MARK: - 内部
 
     func resetOutput() {
+        focusReading = false
         finishRequestUsage?()
         finishRequestUsage = nil
         requestID = UUID()
@@ -548,6 +550,7 @@ final class ResultViewModel: ObservableObject {
         activeModelName = route.modelName
         routeNote = attempt.routeNote
 
+        focusReading = false
         isStreaming = true
         isGenerating = true
         if requestStartedAt == nil { requestStartedAt = Date() }

@@ -46,12 +46,11 @@ struct PermissionHealthView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: SnapAIUI.looseSpacing) {
                 permissionsGroup
-                runtimeHealthGroup
-
                 if !snapshot.recoverySuggestions.isEmpty {
                     recoverySuggestionPanel
                 }
 
+                runtimeHealthGroup
                 diagnosticsDisclosureGroup
             }
             .frame(maxWidth: .infinity, alignment: .leading)

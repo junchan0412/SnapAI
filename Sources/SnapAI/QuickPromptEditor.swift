@@ -4,11 +4,40 @@ import SwiftUI
 
 // MARK: - 自适应无边框快捷提问编辑器
 
+private final class PromptTextView: NSTextView {
+    private let draftUndo = UndoManager()
+    override var undoManager: UndoManager? { draftUndo }
+    var pasteImage: (() -> Void)?
+
+    override func paste(_ sender: Any?) {
+        if isEditable, !hasMarkedText(), NSPasteboard.general.availableType(from: [.string]) == nil,
+           NSPasteboard.general.canReadObject(forClasses: [NSImage.self], options: nil), let pasteImage {
+            pasteImage()
+        } else {
+            super.paste(sender)
+        }
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if window?.firstResponder === self, isEditable, !hasMarkedText(),
+           event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command,
+           event.charactersIgnoringModifiers?.lowercased() == "v",
+           NSPasteboard.general.availableType(from: [.string]) == nil,
+           NSPasteboard.general.canReadObject(forClasses: [NSImage.self], options: nil),
+           let pasteImage {
+            pasteImage()
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+}
+
 struct QuickPromptEditor: NSViewRepresentable {
     @Binding var text: String
     @Binding var measuredHeight: CGFloat
     var minHeight: CGFloat = 56
     var maxHeight: CGFloat = 200
+    var pasteImage: (() -> Void)? = nil
     var onSubmit: () -> Void
     @Environment(\.isEnabled) private var isEnabled
 
@@ -20,7 +49,7 @@ struct QuickPromptEditor: NSViewRepresentable {
         scrollView.hasHorizontalScroller = false
         scrollView.autohidesScrollers = true
 
-        let textView = NSTextView(frame: NSRect(x: 0, y: 0, width: 480, height: minHeight))
+        let textView = PromptTextView(frame: NSRect(x: 0, y: 0, width: 480, height: minHeight))
         textView.delegate = context.coordinator
         textView.isRichText = false
         textView.isAutomaticQuoteSubstitutionEnabled = false
@@ -49,13 +78,16 @@ struct QuickPromptEditor: NSViewRepresentable {
     }
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
-        guard let textView = scrollView.documentView as? NSTextView else { return }
+        guard let textView = scrollView.documentView as? PromptTextView else { return }
+        textView.pasteImage = pasteImage
         context.coordinator.parent = self
         textView.minSize = NSSize(width: 0, height: minHeight)
         textView.isEditable = isEnabled
         textView.textColor = isEnabled ? .labelColor : .disabledControlTextColor
         if textView.string != text {
+            textView.breakUndoCoalescing()
             textView.string = text
+            textView.undoManager?.removeAllActions()
         }
         let coordinator = context.coordinator
         DispatchQueue.main.async { [weak textView, weak coordinator] in

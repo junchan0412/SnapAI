@@ -147,7 +147,7 @@ extension AppDelegate {
     func switchContextFromAutomation(profileQuery: String?) {
         guard let selection = AutomationContextSelection.resolve(profileQuery: profileQuery,
                                                                  settings: settings) else {
-            showSettings(section: .general)
+            windowCoordinator.showGeneralSettings(.context)
             if profileQuery?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false {
                 showAutomationAlert("请检查上下文包名称，并确认它已启用且有内容。")
             }
@@ -166,7 +166,7 @@ extension AppDelegate {
 
     func copyContextFromAutomation(profileQuery: String?) {
         guard let profile = contextProfileForCopy(profileQuery: profileQuery) else {
-            showSettings(section: .general)
+            windowCoordinator.showGeneralSettings(.context)
             return
         }
         copyContext(profile)
@@ -273,7 +273,7 @@ extension AppDelegate {
 
     func setWorkModeFromAutomation(_ mode: WorkModePreset?) {
         guard let mode else {
-            showSettings(section: .general)
+            windowCoordinator.showGeneralSettings(.appearance)
             return
         }
         applyWorkMode(mode)
@@ -281,7 +281,7 @@ extension AppDelegate {
 
     func setDockIconFromAutomation(_ enabled: Bool?) {
         guard let enabled else {
-            showSettings(section: .general)
+            windowCoordinator.showGeneralSettings(.appearance)
             return
         }
         if enabled { openSettings() }
@@ -300,7 +300,7 @@ extension AppDelegate {
 
     func setTypewriterSpeedFromAutomation(_ speed: TypewriterSpeed?) {
         guard let speed else {
-            showSettings(section: .general)
+            windowCoordinator.showGeneralSettings(.behavior)
             return
         }
         settings.typewriterSpeed = speed

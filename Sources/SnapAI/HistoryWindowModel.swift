@@ -14,6 +14,7 @@ struct HistoryWindowPresentation: Sendable {
 
 @MainActor
 final class HistoryWindowModel: ObservableObject {
+    @Published var selectedEntryID: String?
     @Published var criteria = HistoryFilterCriteria() {
         didSet {
             guard criteria != oldValue else { return }

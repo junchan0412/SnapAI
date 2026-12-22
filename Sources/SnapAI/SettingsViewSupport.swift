@@ -123,7 +123,8 @@ final class AISettingsUI: ObservableObject {
 
 @MainActor
 final class SettingsNavigationModel: ObservableObject {
-    @Published private(set) var selectedSection: SettingsSection = .model
+    @Published private(set) var selectedSection: SettingsSection = .workspace
+    @Published var generalGroup: GeneralSettingsGroup = .appearance
     @Published var selectedProviderID: String?
     private(set) var history: HistoryWindowModel?
     private let settings: AppSettings
@@ -139,6 +140,11 @@ final class SettingsNavigationModel: ObservableObject {
             history = nil
         }
         selectedSection = section
+    }
+
+    func openRecord(_ entry: HistoryEntry) {
+        select(.history)
+        history?.selectedEntryID = entry.id
     }
 
     func openProvider(_ providerID: String? = nil) {

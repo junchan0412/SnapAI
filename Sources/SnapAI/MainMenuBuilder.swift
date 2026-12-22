@@ -43,6 +43,8 @@ enum MainMenuBuilder {
         let operationMenuItem = NSMenuItem()
         mainMenu.addItem(operationMenuItem)
         let operationMenu = NSMenu(title: "操作")
+        operationMenu.addItem(withTitle: "打开工作台", action: #selector(AppDelegate.openWorkspaceFromMenu(_:)),
+                              keyEquivalent: "1").target = host
         let palette = operationMenu.addItem(withTitle: "命令面板",
                                             action: #selector(AppDelegate.openCommandPaletteFromMenu(_:)),
                                             keyEquivalent: "k")

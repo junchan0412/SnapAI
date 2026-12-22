@@ -42,30 +42,34 @@ struct ResultView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ResultWorkspaceHeader(
-                action: vm.action,
-                actions: settings.enabledActions,
-                modelName: vm.activeModelName.isEmpty ? settings.model : vm.activeModelName,
-                providerName: vm.activeProviderName.isEmpty ? (settings.activeProvider?.name ?? "") : vm.activeProviderName,
-                switchableModels: settings.switchableEntries,
-                isStreaming: vm.isGenerating,
-                isPresenting: vm.isPresenting,
-                hasError: vm.errorMessage != nil,
-                isTranslation: vm.isTranslation,
-                targetLanguage: vm.targetLanguage,
-                isPinned: $vm.isPinned,
-                onSwitchAction: vm.switchAction,
-                onSwitchModel: { providerID, model in
-                    settings.activate(providerID: providerID, model: model, recordManualPreference: true)
-                    if !vm.sourceText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || vm.hasSourceImage {
-                        vm.regenerate()
-                    }
-                },
-                onChangeLanguage: vm.changeLanguage,
-                onOpenSavedSessions: { showConversationLibrary = true },
-                onOpenModelCompare: onOpenModelCompare,
-                onClose: onClose
-            )
+            if vm.focusReading {
+                readingHeader
+            } else {
+                ResultWorkspaceHeader(
+                    action: vm.action,
+                    actions: settings.enabledActions,
+                    modelName: vm.activeModelName.isEmpty ? settings.model : vm.activeModelName,
+                    providerName: vm.activeProviderName.isEmpty ? (settings.activeProvider?.name ?? "") : vm.activeProviderName,
+                    switchableModels: settings.switchableEntries,
+                    isStreaming: vm.isGenerating,
+                    isPresenting: vm.isPresenting,
+                    hasError: vm.errorMessage != nil,
+                    isTranslation: vm.isTranslation,
+                    targetLanguage: vm.targetLanguage,
+                    isPinned: $vm.isPinned,
+                    onSwitchAction: vm.switchAction,
+                    onSwitchModel: { providerID, model in
+                        settings.activate(providerID: providerID, model: model, recordManualPreference: true)
+                        if !vm.sourceText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || vm.hasSourceImage {
+                            vm.regenerate()
+                        }
+                    },
+                    onChangeLanguage: vm.changeLanguage,
+                    onOpenSavedSessions: { showConversationLibrary = true },
+                    onOpenModelCompare: onOpenModelCompare,
+                    onClose: onClose
+                )
+            }
 
             ZStack(alignment: .top) {
                 SnapAIFormDivider(inset: 0)
@@ -76,8 +80,12 @@ struct ResultView: View {
 
             scrollContent
 
-            SnapAIFormDivider(inset: 0)
-            footer
+            if vm.focusReading {
+                ResultOperationFeedbackHost(coordinator: vm.operationCoordinator).padding(.horizontal, 16)
+            } else {
+                SnapAIFormDivider(inset: 0)
+                footer
+            }
         }
         .frame(minWidth: 460, maxWidth: .infinity, minHeight: 460, maxHeight: .infinity)
         .snapAIFloatingPanelSurface()
@@ -89,29 +97,66 @@ struct ResultView: View {
         }
     }
 
+    private var readingHeader: some View {
+        HStack(spacing: 12) {
+            Label(vm.action.name, systemImage: "book").font(.headline).lineLimit(1)
+            Spacer(minLength: 0)
+            Button(action: vm.copyOutput) { Label("复制", systemImage: "doc.on.doc") }
+                .buttonStyle(.borderless)
+                .keyboardShortcut("c", modifiers: [.command, .shift])
+                .disabled(!resultCommandEnabled(.copyOutput))
+            readingButton
+            Button(action: onClose) { Image(systemName: "xmark") }
+                .buttonStyle(SnapAIIconButtonStyle(size: 26, circular: true))
+                .accessibilityLabel("关闭结果")
+        }
+        .padding(.horizontal, 18).padding(.vertical, 10)
+    }
+
+    private var readingButton: some View {
+        Button {
+            readingAnchor.capture()
+            followsOutput = false
+            vm.focusReading.toggle()
+        } label: {
+            if vm.focusReading {
+                Label("退出专注", systemImage: "rectangle.compress.vertical")
+            } else {
+                Image(systemName: "book").frame(width: 26, height: 26)
+            }
+        }
+        .buttonStyle(.borderless)
+        .keyboardShortcut("f", modifiers: [.command, .shift])
+        .help(vm.focusReading ? "退出专注阅读 (⇧⌘F)" : "专注阅读 (⇧⌘F)")
+        .accessibilityLabel(vm.focusReading ? "退出专注阅读" : "专注阅读")
+        .accessibilityIdentifier("SnapAI.Result.FocusReading")
+    }
+
     private var scrollContent: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    ResultSourceSection(text: $vm.sourceText,
-                                        isExpanded: $isSourceExpanded,
-                                        isStreaming: vm.isGenerating,
-                                        hasImage: vm.hasSourceImage,
-                                        onResend: vm.resendEdited)
+                    if !vm.focusReading {
+                        ResultSourceSection(text: $vm.sourceText,
+                                            isExpanded: $isSourceExpanded,
+                                            isStreaming: vm.isGenerating,
+                                            hasImage: vm.hasSourceImage,
+                                            onResend: vm.resendEdited)
 
-                    let thread = inlineThreadSnapshot
-                    if !thread.priorTurns.isEmpty || thread.activeFollowUp != nil || vm.conversationSession?.sourceImageData != nil {
-                        ResultInlineConversationThread(
-                            priorTurns: thread.priorTurns,
-                            activeFollowUpPrompt: thread.activeFollowUp,
-                            sourceImageData: vm.conversationSession?.sourceImageData,
-                            isGenerating: vm.isGenerating,
-                            onCopyCode: vm.copyCodeBlock,
-                            onBranch: vm.branchConversation
-                        )
+                        let thread = inlineThreadSnapshot
+                        if !thread.priorTurns.isEmpty || thread.activeFollowUp != nil || vm.conversationSession?.sourceImageData != nil {
+                            ResultInlineConversationThread(
+                                priorTurns: thread.priorTurns,
+                                activeFollowUpPrompt: thread.activeFollowUp,
+                                sourceImageData: vm.conversationSession?.sourceImageData,
+                                isGenerating: vm.isGenerating,
+                                onCopyCode: vm.copyCodeBlock,
+                                onBranch: vm.branchConversation
+                            )
+                        }
+
+                        ResultThinkingSection(state: vm.thinkingState, isExpanded: $vm.showThinking)
                     }
-
-                    ResultThinkingSection(state: vm.thinkingState, isExpanded: $vm.showThinking)
 
                     if let reason = vm.incompleteResultReason {
                         SnapAIIncompleteResultBanner(
@@ -140,13 +185,13 @@ struct ResultView: View {
                     )
                     .background(ResultReadingAnchorObserver(anchor: readingAnchor,
                         isStreaming: vm.isStreaming, followsOutput: followsOutput))
-                    .font(SnapAIUI.Typography.readingText)
-                    .lineSpacing(4.5)
+                    .font(vm.focusReading ? .system(size: 17) : SnapAIUI.Typography.readingText)
+                    .lineSpacing(vm.focusReading ? 7 : 4.5)
                 }
-                .frame(maxWidth: 820, alignment: .leading)
+                .frame(maxWidth: vm.focusReading ? 680 : 820, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .center)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 14)
+                .padding(.horizontal, vm.focusReading ? 26 : 16)
+                .padding(.vertical, vm.focusReading ? 22 : 14)
                 .background(ResultScrollActivityObserver {
                     readingAnchor.cancel()
                     followsOutput = false
@@ -174,6 +219,7 @@ struct ResultView: View {
                     proxy.scrollTo("output", anchor: .bottom)
                 }
             }
+            .onChange(of: vm.focusReading) { readingAnchor.restore() }
             .onChange(of: isSourceExpanded) {
                 if isSourceExpanded { followsOutput = false }
             }
@@ -199,6 +245,7 @@ struct ResultView: View {
                         .padding(12)
                 }
 
+                if !vm.isStreaming && vm.charCount > 0 { readingButton }
                 ResultInlineMetricsLabel(state: vm.completionState)
 
                 if vm.isStreaming {

@@ -12,6 +12,25 @@ struct ActionSettingsSection: View {
     let applyCommit: (SettingsCommitPolicy) -> Void
 
     private let labelWidth: CGFloat = 68
+    private enum Scope: String, CaseIterable { case all = "全部", enabled = "已启用", disabled = "已停用" }
+    @State private var scope = Scope.all
+    @State private var search = ""
+    private var filtering: Bool { scope != .all || !search.isEmpty }
+    private var matches: [AIAction] {
+        let terms = search.split(whereSeparator: \.isWhitespace)
+        return settings.actions.filter { action in
+            if action.id == ui.expandedActionID { return true }
+            guard scope == .all || (scope == .enabled) == action.isEnabled else { return false }
+            let label = action.name + " " + action.group
+            return terms.allSatisfy { label.localizedCaseInsensitiveContains(String($0)) }
+        }
+    }
+
+    private func resetSearch() {
+        scope = .all
+        search = ""
+    }
+
     @State private var pendingRestoreHotKeys = false
     @State private var dropTargetActionID: String?
     @State private var pendingDeleteAction: AIAction?
@@ -164,7 +183,7 @@ struct ActionSettingsSection: View {
                                          systemImage: "checkmark.circle",
                                          tint: .secondary)
                     }
-                    Text("拖动左侧手柄调整菜单与面板中的排列顺序")
+                    Text(filtering ? "筛选时暂停排序，展开的动作保持可见" : "拖动左侧手柄调整菜单与面板中的排列顺序")
                         .font(SnapAIUI.Typography.metaText)
                         .foregroundStyle(.secondary)
                 }
@@ -184,8 +203,29 @@ struct ActionSettingsSection: View {
             }
             .padding(.horizontal, 2)
 
+            HStack(spacing: 12) {
+                HStack {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    TextField("搜索名称或分组", text: $search).textFieldStyle(.plain)
+                    if !search.isEmpty {
+                        Button { search = "" } label: { Image(systemName: "xmark.circle.fill") }
+                            .buttonStyle(.borderless).accessibilityLabel("清除搜索")
+                    }
+                }.padding(8).snapAIGlassField()
+                Picker("动作状态", selection: $scope) {
+                    ForEach(Scope.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }.labelsHidden().pickerStyle(.segmented).frame(width: 210)
+            }
+            .onChange(of: search) { ui.expandedActionID = nil }
+            .onChange(of: scope) { ui.expandedActionID = nil }
+
+            let visible = matches
             VStack(spacing: 9) {
-                ForEach(settings.actions) { action in
+                if visible.isEmpty {
+                    Text("没有匹配的动作").foregroundStyle(.secondary)
+                    Button("显示全部动作", action: resetSearch).buttonStyle(.link)
+                }
+                ForEach(visible) { action in
                     actionCard(action)
                         .id(action.id)
                         .overlay {
@@ -250,7 +290,9 @@ struct ActionSettingsSection: View {
         let isExpanded = ui.expandedActionID == action.id
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
-                SettingsDragHandle(name: action.name, id: action.id, contentType: .snapAISettingsAction)
+                if !filtering {
+                    SettingsDragHandle(name: action.name, id: action.id, contentType: .snapAISettingsAction)
+                }
                 Button {
                     ui.expandedActionID = isExpanded ? nil : action.id
                 } label: {
@@ -327,7 +369,7 @@ struct ActionSettingsSection: View {
         .modifier(SettingsReorderDropModifier(
             id: action.id,
             items: $settings.actions, contentType: .snapAISettingsAction,
-            dropTargetID: $dropTargetActionID, commit: commit))
+            dropTargetID: $dropTargetActionID, allowReorder: !filtering, commit: commit))
     }
 
     @ViewBuilder

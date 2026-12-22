@@ -5,6 +5,7 @@ import SnapAILogic
 @MainActor
 final class WindowCoordinator: NSObject, NSWindowDelegate {
     private let settings: AppSettings
+    let workspaceInput: QuickInputController
     private let settingsNavigation: SettingsNavigationModel
     private let settingsWindowPinState = SettingsWindowPinState()
     private let onSettingsChange: () -> Void
@@ -26,11 +27,15 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
          onPinStateChange: @escaping () -> Void = {},
          onTryQuickInput: @escaping () -> Void = {}) {
         self.settings = settings
+        workspaceInput = QuickInputController(model: QuickInputModel(settings: settings))
         settingsNavigation = SettingsNavigationModel(settings: settings)
         self.onSettingsChange = onSettingsChange
         self.onPinStateChange = onPinStateChange
         self.onTryQuickInput = onTryQuickInput
         super.init()
+        workspaceInput.onCaptureFinished = { [weak self] in
+            self?.settingsWindow?.makeKeyAndOrderFront(nil)
+        }
     }
 
     var hasOpenMainWindow: Bool {
@@ -57,6 +62,11 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
     func showHistory(matching criteria: HistoryFilterCriteria) {
         showSettings(section: .history)
         settingsNavigation.history?.criteria = criteria
+    }
+
+    func showGeneralSettings(_ group: GeneralSettingsGroup) {
+        settingsNavigation.generalGroup = group
+        showSettings(section: .general)
     }
 
     func showSettings(section: SettingsSection) {
@@ -167,6 +177,7 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
         let view = SettingsView(
             settings: settings,
             navigation: settingsNavigation,
+            workspaceInput: workspaceInput,
             onChange: onSettingsChange,
             pinState: settingsWindowPinState,
             onPinChange: { [weak self] newValue in
@@ -191,10 +202,11 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
             guard let self else { return }
             self.settings.onboardingDone = true
             self.settings.save()
+            self.showSettings(section: .workspace)
             self.onboardingWindow?.close()
             self.onSettingsChange()
         } openSettings: { [weak self] in
-            self?.openSettings()
+            self?.showSettings(section: .provider)
         } onTryQuickInput: { [weak self] in
             self?.onTryQuickInput()
         }

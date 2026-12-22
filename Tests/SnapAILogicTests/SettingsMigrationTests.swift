@@ -1738,6 +1738,12 @@ func testSettingsSectionTitlesResolveThroughLocalization() {
         expect(!section.titleKey.isEmpty, "section \(section.rawValue) has a localization key")
         expect(!section.title.isEmpty, "section \(section.rawValue) resolves a non-empty title")
     }
+    expect(SettingsSection.sidebarSections.first == .workspace, "workspace is the main entry point")
+    expect(Set(SettingsSection.sidebarSections) == Set(SettingsSection.allCases), "every section remains reachable")
+    for alias in ["workspace", "home", "工作台", "首页"] {
+        expect(AutomationSettingsSectionSelection.resolve(alias, fallback: .general) == .workspace,
+               "workspace URL aliases land on the workspace")
+    }
     expect(SettingsSection.model.titleKey == "AI Model", "model section key is English source")
 }
 

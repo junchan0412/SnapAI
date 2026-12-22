@@ -31,11 +31,11 @@ final class PanelCoordinator {
         host.panelController.show()
     }
 
-    /// Dock/访达图标被点击且无可见窗口时补开设置窗口。
+    /// Dock/访达图标被点击且无可见窗口时打开工作台。
     func handleReopen(hasVisibleWindows: Bool) -> Bool {
         guard let host, !host.launch.isLaunchSmoke else { return false }
         if !hasVisibleWindows {
-            host.openSettings()
+            host.showSettings(section: .workspace)
         }
         return true
     }

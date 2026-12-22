@@ -16,7 +16,11 @@ extension AppDelegate {
     }
 
     @objc func openSettingsFromMenu(_ sender: Any?) {
-        openSettings()
+        showSettings(section: .model)
+    }
+
+    @objc func openWorkspaceFromMenu(_ sender: Any?) {
+        showSettings(section: .workspace)
     }
 
     @objc func checkForUpdatesFromMenu(_ sender: Any?) {
@@ -34,7 +38,7 @@ extension AppDelegate {
     @objc func selectWorkModeFromMenu(_ sender: NSMenuItem) {
         guard let rawValue = sender.representedObject as? String,
               let mode = WorkModePreset(rawValue: rawValue) else {
-            showSettings(section: .general)
+            windowCoordinator.showGeneralSettings(.appearance)
             return
         }
         applyWorkMode(mode)
