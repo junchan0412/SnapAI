@@ -50,7 +50,7 @@ struct SettingsView: View {
                 settingsContentSurface
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(SnapAIUI.Surface.canvas.ignoresSafeArea())
+            .background(SnapAIVisualEffect(material: .underWindowBackground).allowsHitTesting(false).ignoresSafeArea())
         }
         .navigationSplitViewStyle(.balanced)
         .frame(minWidth: 920, idealWidth: 1040, minHeight: 620, idealHeight: 700)

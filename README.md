@@ -2,11 +2,13 @@
 
 SnapAI 是一款原生 macOS 菜单栏 AI 助手。选中文字就能翻译、润色、总结或解释代码，也可以在工作台写问题、附加图片，或接着上次的对话继续。
 
-[下载 SnapAI 3.0.0（Apple Silicon）](https://github.com/junchan0412/SnapAI/releases/download/v3.0.0/SnapAI-v3.0.0.zip) · [发布说明](docs/releases/RELEASE_NOTES_3.0.0.md) · [文档索引](docs/README.md)
+[下载 SnapAI 3.0.1（Apple Silicon）](https://github.com/junchan0412/SnapAI/releases/download/v3.0.1/SnapAI-v3.0.1.zip) · [发布说明](docs/releases/RELEASE_NOTES_3.0.1.md) · [文档索引](docs/README.md)
 
 ![工作台的提问区、常用动作和最近记录](docs/screenshots/snapai-workspace-light.png)
 
-## 当前版本 3.0.0
+## 当前版本 3.0.1
+
+工作台和设置窗口恢复了 2.6.1 的系统磨砂背景。浅色卡片更通透，快捷提问和结果浮窗在浅色与深色模式下都减轻了遮罩。
 
 - **在工作台开始。** 从菜单栏或应用内按 ⌘1 打开工作台。选择动作和模型，直接输入、从文件添加图片、粘贴或截图。常用动作按使用频次排列。
 - **从历史继续。** 点击最近记录或收藏查看详情。将完整原文带回工作台编辑时，SnapAI 会保护已有草稿，等你确认发送。要带上多轮上下文，请选择“恢复会话”。
