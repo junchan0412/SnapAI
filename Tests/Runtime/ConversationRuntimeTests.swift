@@ -68,12 +68,26 @@ func runConversationRuntimeTests() async -> [String] {
         vm.branchConversation(through: firstAnswer.id)
         check(vm.conversationSession?.parentSessionID == original.id && vm.completeText == "first answer", "branch opens selected prefix")
         vm.compressConversation(through: firstAnswer.id, summary: "confirmed summary")
+        let project = ContextProfile(name: "test", content: "pinned-project")
+        let other = ContextProfile(name: "global", content: "unrelated-project")
+        settings.contextProfiles = [project, other]
+        settings.activeContextProfileID = other.id
+        vm.setMemory(project: project.id, notes: [TaskMemory(text: "confirmed-memory", sourceID: firstAnswer.id)])
         vm.followUp = "branch question"
         vm.sendFollowUp()
         await wait { !vm.isGenerating }
         let body = try JSONSerialization.jsonObject(with: StreamFixtureProtocol.store.requests().last!.body) as! [String: Any]
         let payload = body["messages"] as! [[String: Any]]
         let contents = payload.compactMap { $0["content"] as? String }.joined(separator: "\n")
+        check(contents.contains("confirmed-memory") && contents.contains("pinned-project") && !contents.contains("unrelated-project"),
+              "approved notes and the bound project reach the actual HTTP request")
+        let journal = settings.requestJournal.entries
+        check(journal.count == 3 && journal[0].status == .succeeded && !journal[0].routes.isEmpty, "collects route attempts")
+        let report = String(decoding: try RequestJournal.export(journal), as: UTF8.self)
+        check(report.contains("model-1") && !report.contains("confirmed-memory") && !report.contains("branch question"), "export omits content")
+        vm.setMemory(project: "", notes: [])
+        let after = vm.conversationFollowUpMessages(assistantText: "", userText: "next")
+        check(!after.contains { $0.content.contains("confirmed-memory") || $0.content.contains("pinned-project") }, "removed notes do not leak")
         check(contents.contains("confirmed summary") && contents.contains("branch question") && !contents.contains("OCR original"),
               "compressed follow-up sends only approved summary and new question")
         check(vm.conversationSession?.messages.first(where: { $0.role == .user })?.content == "OCR original", "compression preserves original turns")

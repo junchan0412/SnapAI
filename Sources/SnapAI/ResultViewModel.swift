@@ -269,6 +269,7 @@ final class ResultViewModel: ObservableObject {
             sourceImageData: retainedImageData, sourceImageMimeType: retainedImageMimeType,
             sourceImageWasSubmitted: sourceImageData != nil,
             messages: messages.map { ConversationMessage($0) })
+        conversationSession?.projectID = settings.activeContextProfile?.id ?? ""
         submissionCoordinator.replaceMessages(messages)
         runStream(hasImage: messages.contains { $0.imageData != nil })
     }
@@ -309,12 +310,18 @@ final class ResultViewModel: ObservableObject {
 
     func retry() {
         guard !isGenerating else { return }
-        let messages = submissionCoordinator.currentMessages()
+        var messages = submissionCoordinator.currentMessages()
+        if let session = conversationSession {
+            messages.removeAll { $0.role == .system }
+            let prompt = session.followUpPrompt(settings: settings)
+            if !prompt.isEmpty { messages.insert(ChatMessage(role: .system, content: prompt), at: 0) }
+        }
+        let retryMessages = messages
         guard let userIndex = messages.lastIndex(where: { $0.role == .user }),
               let prepared = submissionCoordinator.prepare(text: messages[userIndex].content,
                                                            action: action,
                                                            messageBuilder: { text in
-            var messages = messages
+            var messages = retryMessages
             messages[userIndex].content = text
             return messages
         }, using: prepareSourceSubmission) else { return }
@@ -334,7 +341,7 @@ final class ResultViewModel: ObservableObject {
         submissionPrivacy = prepared.diagnostic
         thinkingText = ""
         resetOutput()
-        runStream(hasImage: false)
+        runStream(hasImage: false, retry: true)
     }
 
     func cancel() {
@@ -467,6 +474,7 @@ final class ResultViewModel: ObservableObject {
     // MARK: - 内部
 
     func resetOutput() {
+        if isGenerating { closeJournal(.cancelled) }
         focusReading = false
         finishRequestUsage?()
         finishRequestUsage = nil
@@ -497,7 +505,9 @@ final class ResultViewModel: ObservableObject {
         completionCoordinator.reset()
     }
 
-    private func runStream(hasImage: Bool) {
+    private var journalEntry: RequestJournal.Entry?
+    private func runStream(hasImage: Bool, retry: Bool = false) {
+        journalEntry = RequestJournal.Entry(retry: retry)
         let input = ResultRequestPreparationInput(
             action: action,
             sourceText: sourceText,
@@ -677,6 +687,12 @@ final class ResultViewModel: ObservableObject {
         }
     }
 
+    private func closeJournal(_ status: RequestJournal.Status) {
+        guard let entry = journalEntry else { return }
+        journalEntry = nil
+        settings.requestJournal.finish(entry, status: status, first: firstTokenAt, diagnostics: requestDiagnostics)
+    }
+
     private func updateRequestDiagnostics(_ diagnostics: AIRequestDiagnostics) {
         requestDiagnostics = diagnostics
         let text = ResultDiagnosticTextSnapshot(fullText: diagnostics.summaryText,
@@ -710,6 +726,7 @@ final class ResultViewModel: ObservableObject {
                                                          onReplace: onReplace) else {
             return
         }
+        closeJournal(recordUsage ? .succeeded : errorMessage != nil ? .failed : .cancelled)
         if outcome.didAutoReplace {
             autoReplaceEnabled = false
         }

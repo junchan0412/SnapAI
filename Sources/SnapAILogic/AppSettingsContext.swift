@@ -9,9 +9,11 @@ extension AppSettings {
         }
     }
 
-    package var effectiveSystemPrompt: String {
+    package var effectiveSystemPrompt: String { systemPrompt(forProject: activeContextProfileID) }
+
+    package func systemPrompt(forProject id: String) -> String {
         let base = systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let profile = activeContextProfile else { return base }
+        guard !id.isEmpty, let profile = contextProfiles.first(where: { $0.id == id && $0.usable }) else { return base }
         let context = profile.content.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !context.isEmpty else { return base }
         let profileName = MarkdownExportSafety.metadata(profile.name,

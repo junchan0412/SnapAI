@@ -2,17 +2,17 @@
 
 SnapAI 是一款原生 macOS 菜单栏 AI 助手。选中文字就能翻译、润色、总结或解释代码，也可以在工作台写问题、附加图片，或接着上次的对话继续。
 
-[下载 SnapAI 3.2.0（Apple Silicon）](https://github.com/junchan0412/SnapAI/releases/download/v3.2.0/SnapAI-v3.2.0.zip) · [发布说明](docs/releases/RELEASE_NOTES_3.2.0.md) · [文档索引](docs/README.md)
+[下载 SnapAI 3.3.0（Apple Silicon）](https://github.com/junchan0412/SnapAI/releases/download/v3.3.0/SnapAI-v3.3.0.zip) · [发布说明](docs/releases/RELEASE_NOTES_3.3.0.md) · [文档索引](docs/README.md)
 
 ![工作台的提问区、常用动作和最近记录](docs/screenshots/snapai-workspace-light.png)
 
-## 当前版本 3.2.0
+## 当前版本 3.3.0
 
-- 在“任务流”中按顺序添加、移动或替换动作，例如总结、翻译、润色。每步使用上一步的文本，可在传递前暂停检查并编辑。
-- 失败或取消后可从当前步骤重试，已完成的步骤不会重复执行。运行进度仅在应用内存中保留，任务流定义随设置保存。
-- 可限定首选和备用模型只使用本机端点。自动路由可排除不支持图片、预计超过上下文上限的候选，并在连续失败后暂时降低优先级。
+- 结果窗口可为单个会话绑定项目背景，也可选择跟随全局或停用项目。已启用的项目背景和任务记忆会随追问和重试发送。
+- 手动添加任务记忆，或从对话摘取并追溯原消息。支持启用、删除和发送前预览。记忆遵守会话保留与隐私策略。
+- 请求记录展示成功、失败、取消、手动重试、首字和总耗时以及实际路由。记录最多保留 200 条且只保存在内存。可导出带匿名模型编号的 JSON。
 
-![workflow](docs/screenshots/snapai-workflow-light.png)
+![activity](docs/screenshots/snapai-activity-light.png)
 
 - **在工作台开始。** 从菜单栏或应用内按 ⌘1 打开工作台。选择动作和模型，直接输入、从文件添加图片、粘贴或截图。常用动作按使用频次排列。
 - **从历史继续。** 点击最近记录或收藏查看详情。将完整原文带回工作台编辑时，SnapAI 会保护已有草稿，等你确认发送。要带上多轮上下文，请选择“恢复会话”。

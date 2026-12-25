@@ -292,6 +292,8 @@ func runAutomationActionRuntimeTests() async -> [String] {
               nsError.domain == SnapAIIntentError.errorDomain && nsError.userInfo["code"] as? String == "timed_out",
               "JSON and thrown NSError expose the same stable error code")
     } catch { failures.append("Shortcuts: error JSON cannot be decoded") }
+    check(settings.requestJournal.entries.contains { $0.status == .cancelled }, "records cancellation separately")
+    check(settings.requestJournal.entries.contains { $0.status == .failed }, "records failed requests")
     let run = WorkflowRun()
     let flow = ActionWorkflow(name: "fixture", steps: [.init(actionID: "a", review: true), .init(actionID: "b")])
     func settle() async {

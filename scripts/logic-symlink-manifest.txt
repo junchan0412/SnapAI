@@ -52,6 +52,7 @@ PrivacySubmissionPreview.swift
 Provider.swift
 ProviderCatalog.swift
 QuickInputImageSubmission.swift
+RequestJournal.swift
 RequestSession.swift
 RequestUsage.swift
 ResultCommand.swift

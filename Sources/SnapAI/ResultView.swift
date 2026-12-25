@@ -9,6 +9,7 @@ struct ResultView: View {
     var onOpenAISettings: () -> Void = {}
     var onOpenModelCompare: (() -> Void)? = nil
 
+    @State private var showTaskMemory = false
     @State private var showConversationLibrary = false
     @State private var isSourceExpanded = false
     @State private var followsOutput = true
@@ -84,11 +85,24 @@ struct ResultView: View {
                 ResultOperationFeedbackHost(coordinator: vm.operationCoordinator).padding(.horizontal, 16)
             } else {
                 SnapAIFormDivider(inset: 0)
+                if let session = vm.conversationSession {
+                    HStack {
+                        Button { showTaskMemory = true } label: {
+                            let project = settings.contextProfiles.first { $0.id == (session.projectID ?? settings.activeContextProfileID) && $0.usable }
+                            Label("\(project?.name ?? "无项目") · 任务记忆 \(session.taskMemories?.filter(\.enabled).count ?? 0)", systemImage: "bookmark")
+                                .lineLimit(1)
+                        }.buttonStyle(.link).disabled(vm.isGenerating)
+                        Spacer()
+                    }.padding(.horizontal, 16).padding(.top, 6).font(.caption)
+                }
                 footer
             }
         }
         .frame(minWidth: 460, maxWidth: .infinity, minHeight: 460, maxHeight: .infinity)
         .snapAIFloatingPanelSurface()
+        .sheet(isPresented: $showTaskMemory) {
+            if let session = vm.conversationSession { TaskMemoryView(vm: vm, session: session) }
+        }
         .sheet(isPresented: $showConversationLibrary) {
             ConversationLibraryView(settings: settings, restore: vm.restoreConversation)
         }

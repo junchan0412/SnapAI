@@ -108,6 +108,7 @@ package enum AutomationSettingsSectionSelection {
         guard let key = query?.trimmedNonEmpty?.automationLookupKey else { return nil }
         switch key {
         case "workflow", "任务流": return .workflow
+        case "activity", "请求记录": return .activity
         case "workspace", "home", "工作台", "首页":
             return .workspace
         case "ai", "model", "models", "routing", "route", "autoroute", "fallback", "llm", "api", "apikey", "keychain", "ai模型", "模型", "路由":

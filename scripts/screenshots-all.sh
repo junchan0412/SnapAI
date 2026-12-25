@@ -30,7 +30,7 @@ while [ $# -gt 0 ]; do
 done
 
 if [ ${#surfaces[@]} -eq 0 ]; then
-  surfaces=(workspace workflow context empty-workspace settings provider model actions history-settings general permission
+  surfaces=(workspace activity workflow context empty-workspace settings provider model actions history-settings general permission
             result quick history commands welcome health diff
             empty-history empty-settings)
 fi

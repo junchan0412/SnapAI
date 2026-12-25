@@ -24,6 +24,11 @@ extension AppDelegate {
             systemImage: SettingsSection.workflow.icon, keywords: "workflow 任务流",
             perform: { [weak self] in self?.showSettings(section: .workflow) }
         ))
+        items.append(CommandPaletteItem(
+            id: "settings-activity", title: "打开请求记录", subtitle: "查看本次启动以来的模型调用、耗时和重试情况",
+            systemImage: SettingsSection.activity.icon, keywords: "activity 请求记录",
+            perform: { [weak self] in self?.showSettings(section: .activity) }
+        ))
         if let descriptor = WriteBackCommandFactory.undoDescriptor(
             for: lastWriteBackRecord?.writeBackCommandInput
         ) {
