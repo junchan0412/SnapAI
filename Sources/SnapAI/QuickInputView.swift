@@ -30,7 +30,11 @@ struct QuickInputView: View {
             HStack(spacing: 8) {
                 actionMenu
                 Divider().frame(height: 14)
-                modelMenu
+                if let action = model.currentAction, action.usesTranslator {
+                    Label(action.translationEngine.title, systemImage: "character.bubble").foregroundStyle(.secondary)
+                } else {
+                    modelMenu
+                }
                 Spacer(minLength: 4)
                 if embedded {
                     if !model.text.isEmpty || model.imagePreview != nil {

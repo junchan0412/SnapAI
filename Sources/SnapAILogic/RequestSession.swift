@@ -13,6 +13,9 @@ package enum RequestSession {
                                 imageData: Data?,
                                 imageMimeType: String,
                                 sourceContext: SelectionSourceContext?) -> RequestSessionPayload {
+        if action.usesTranslator {
+            return RequestSessionPayload(messages: [ChatMessage(role: .user, content: sourceText)], hasImage: false)
+        }
         var scopedAction = action
         scopedAction.targetLanguage = targetLanguage
         let renderedText = scopedAction.render(text: sourceText)

@@ -26,10 +26,11 @@ struct ExtensionCenter: View {
                         HStack {
                             Text("已安装 \(settings.extensions.count) 个扩展").font(.headline)
                             Spacer()
+                            Button("翻译扩展") { review(Data(ExtensionPack.translationExample.utf8)) }
                             Button("查看示例") { review(Data(ExtensionPack.example.utf8)) }
                             Button("安装或升级…", action: choose).buttonStyle(SnapAIPrimaryButtonStyle(compact: true))
                         }
-                        Text("扩展提供提示词模板，使用当前模型路由。展开动作即可查看完整提示词和调用标识。")
+                        Text("翻译扩展可直接调用 Apple、微软和谷歌翻译。其他模板可使用当前模型路由。")
                             .font(.callout).foregroundStyle(.secondary)
                         if !notice.isEmpty { Text(notice).foregroundStyle(.orange) }
                         if settings.extensions.isEmpty {
@@ -90,7 +91,7 @@ struct ExtensionCenter: View {
                         do { try settings.install(pack, grants: grants); commit(); notice = "" }
                         catch { notice = error.localizedDescription }
                         pending = nil
-                    }.disabled(!grants.contains(.model))
+                    }.disabled(!pack.requiredPermissions.isSubset(of: grants))
                 }
             }.padding(20).frame(width: 510, height: 420)
         }
@@ -104,6 +105,9 @@ struct ExtensionCenter: View {
     private func title(_ permission: ExtensionPack.Permission) -> String {
         switch permission {
         case .model: return "允许使用当前模型处理输入（必需）"
+        case .apple: return "使用 Apple 本机翻译（必需）"
+        case .microsoft: return "向微软翻译发送待译文字（必需）"
+        case .google: return "向谷歌翻译发送待译文字（必需）"
         case .automation: return "允许快捷指令、链接与任务流调用"
         case .history: return "允许按本机历史策略保存结果"
         }
@@ -114,6 +118,12 @@ struct ExtensionCenter: View {
             ForEach(pack.commands) { command in
                 DisclosureGroup(command.name) {
                     Text(pack.actionID(command)).textSelection(.enabled).font(.caption)
+                    if let engine = command.translationEngine {
+                        Text(engine.title + " · " + (command.targetLanguage ?? .auto).rawValue)
+                        if pending == nil && engine.isCloud {
+                            TranslationEngineSettings(engine: engine).id(engine)
+                        }
+                    }
                     Text(command.prompt).textSelection(.enabled)
                 }
             }

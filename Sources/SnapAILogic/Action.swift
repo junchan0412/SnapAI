@@ -65,6 +65,8 @@ package struct AIAction: Codable, Identifiable, Equatable {
     package var hotKey: HotKeyCombo?
     package var isTranslation: Bool
     package var targetLanguage: TargetLanguage
+    package var translationEngine: TranslationEngine
+    package var usesTranslator: Bool { isTranslation && translationEngine != .ai }
     package var replaceByDefault: Bool
     package var isEnabled: Bool
     /// #2 Thinking/推理模式(Anthropic extended thinking 或 DeepSeek R1)
@@ -109,7 +111,7 @@ package struct AIAction: Codable, Identifiable, Equatable {
     }
 
     package enum CodingKeys: String, CodingKey {
-        case id, name, icon, group, prompt, hotKey, isTranslation, targetLanguage
+        case id, name, icon, group, prompt, hotKey, isTranslation, targetLanguage, translationEngine
         case replaceByDefault, isEnabled, thinkingMode, thinkingBudget, providerID, modelOverride
         case saveHistory
     }
@@ -122,6 +124,7 @@ package struct AIAction: Codable, Identifiable, Equatable {
                  hotKey: HotKeyCombo? = nil,
                  isTranslation: Bool = false,
                  targetLanguage: TargetLanguage = .auto,
+                 translationEngine: TranslationEngine = .ai,
                  replaceByDefault: Bool = false,
                  isEnabled: Bool = true,
                  thinkingMode: Bool = false,
@@ -137,6 +140,7 @@ package struct AIAction: Codable, Identifiable, Equatable {
         self.hotKey = hotKey
         self.isTranslation = isTranslation
         self.targetLanguage = targetLanguage
+        self.translationEngine = translationEngine
         self.replaceByDefault = replaceByDefault
         self.isEnabled = isEnabled
         self.thinkingMode = thinkingMode
@@ -157,6 +161,7 @@ extension AIAction {
         prompt = (try? c.decode(String.self, forKey: .prompt)) ?? "{{text}}"
         hotKey = try? c.decode(HotKeyCombo.self, forKey: .hotKey)
         isTranslation = (try? c.decode(Bool.self, forKey: .isTranslation)) ?? false
+        translationEngine = (try? c.decode(TranslationEngine.self, forKey: .translationEngine)) ?? .ai
         targetLanguage = (try? c.decode(TargetLanguage.self, forKey: .targetLanguage)) ?? .auto
         replaceByDefault = (try? c.decode(Bool.self, forKey: .replaceByDefault)) ?? false
         isEnabled = (try? c.decode(Bool.self, forKey: .isEnabled)) ?? true
@@ -176,6 +181,7 @@ extension AIAction {
         try c.encode(prompt, forKey: .prompt)
         try c.encodeIfPresent(hotKey, forKey: .hotKey)
         try c.encode(isTranslation, forKey: .isTranslation)
+        try c.encode(translationEngine, forKey: .translationEngine)
         try c.encode(targetLanguage, forKey: .targetLanguage)
         try c.encode(replaceByDefault, forKey: .replaceByDefault)
         try c.encode(isEnabled, forKey: .isEnabled)

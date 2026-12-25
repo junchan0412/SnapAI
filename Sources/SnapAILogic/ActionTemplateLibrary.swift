@@ -15,6 +15,7 @@ public struct ActionTemplateAction: Codable, Identifiable, Equatable {
     public var prompt: String
     public var isTranslation: Bool
     public var targetLanguage: String
+    public var translationEngine: TranslationEngine
     public var replaceByDefault: Bool
     public var isEnabled: Bool
     public var thinkingMode: Bool
@@ -28,6 +29,7 @@ public struct ActionTemplateAction: Codable, Identifiable, Equatable {
                 prompt: String = "{{text}}",
                 isTranslation: Bool = false,
                 targetLanguage: String = "自动(中英互译)",
+                translationEngine: TranslationEngine = .ai,
                 replaceByDefault: Bool = false,
                 isEnabled: Bool = true,
                 thinkingMode: Bool = false,
@@ -40,6 +42,7 @@ public struct ActionTemplateAction: Codable, Identifiable, Equatable {
         self.prompt = prompt
         self.isTranslation = isTranslation
         self.targetLanguage = targetLanguage
+        self.translationEngine = translationEngine
         self.replaceByDefault = replaceByDefault
         self.isEnabled = isEnabled
         self.thinkingMode = thinkingMode
@@ -52,7 +55,7 @@ public struct ActionTemplateAction: Codable, Identifiable, Equatable {
     }
 
     package enum CodingKeys: String, CodingKey {
-        case id, name, icon, group, prompt, isTranslation, targetLanguage
+        case id, name, icon, group, prompt, isTranslation, targetLanguage, translationEngine
         case replaceByDefault, isEnabled, thinkingMode, thinkingBudget, saveHistory
     }
 }
@@ -66,6 +69,7 @@ extension ActionTemplateAction {
         group = (try? c.decode(String.self, forKey: .group)) ?? ""
         prompt = (try? c.decode(String.self, forKey: .prompt)) ?? "{{text}}"
         isTranslation = (try? c.decode(Bool.self, forKey: .isTranslation)) ?? false
+        translationEngine = (try? c.decode(TranslationEngine.self, forKey: .translationEngine)) ?? .ai
         targetLanguage = (try? c.decode(String.self, forKey: .targetLanguage)) ?? "自动(中英互译)"
         replaceByDefault = (try? c.decode(Bool.self, forKey: .replaceByDefault)) ?? false
         isEnabled = (try? c.decode(Bool.self, forKey: .isEnabled)) ?? true
@@ -203,6 +207,7 @@ public enum ActionTemplateLibrary {
                                  prompt: limitedString(action.prompt, maxLength: ActionTemplateAction.maxPromptLength, fallback: "{{text}}"),
                                  isTranslation: action.isTranslation,
                                  targetLanguage: limitedString(action.targetLanguage, maxLength: 80, fallback: "自动(中英互译)"),
+                                 translationEngine: action.translationEngine,
                                  replaceByDefault: action.replaceByDefault,
                                  isEnabled: action.isEnabled,
                                  thinkingMode: action.thinkingMode,

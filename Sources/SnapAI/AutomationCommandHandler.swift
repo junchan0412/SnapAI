@@ -125,7 +125,7 @@ extension AppDelegate {
         guard var action = actionForAutomation(query: actionQuery) else {
             throw SnapAIIntentError.actionUnavailable
         }
-        if let model {
+        if let model, !action.usesTranslator {
             guard model.available(in: settings) else { throw SnapAIIntentError.modelUnavailable }
             action.providerID = model.providerID
             action.modelOverride = model.name

@@ -2,15 +2,32 @@
 
 SnapAI 是一款原生 macOS 菜单栏 AI 助手。选中文字就能翻译、润色、总结或解释代码，也可以在工作台写问题、附加图片，或接着上次的对话继续。
 
-[下载 SnapAI 4.1.0（Apple Silicon）](https://github.com/junchan0412/SnapAI/releases/download/v4.1.0/SnapAI-v4.1.0.zip) · [发布说明](docs/releases/RELEASE_NOTES_4.1.0.md) · [文档索引](docs/README.md)
+[下载 SnapAI 4.2.0（Apple Silicon）](https://github.com/junchan0412/SnapAI/releases/download/v4.2.0/SnapAI-v4.2.0.zip) · [发布说明](docs/releases/RELEASE_NOTES_4.2.0.md) · [文档索引](docs/README.md)
 
 ![工作台的提问区、常用动作和最近记录](docs/screenshots/snapai-workspace-light.png)
 
-## 当前版本 4.1.0
+## 当前版本 4.2.0
+
+- 翻译动作支持 Apple 翻译、微软翻译、谷歌翻译和 AI 翻译，可在结果窗口切换引擎并重译。
 
 - 「AI 服务商 → 连接配置」可直接选择 Claude Code、Codex 桌面端、Codex CLI 等 User-Agent 预设，也可手动编辑。
 - 连通性菜单优先显示已启用模型，模型目录在每个系列内将已启用模型置顶。
 - 「通用与隐私 → 模式与外观」新增「珍珠」和「轨道」两款白底图标。
+
+## 翻译引擎
+
+在「动作与快捷键」展开「翻译」，选择默认引擎和语种。选中文字后按 Option + T。自动模式将中文译为英语，其他语言译为简体中文。结果窗口的引擎菜单可临时换用其他服务。旧动作沿用 AI 翻译。
+
+| 引擎 | 使用条件 |
+| --- | --- |
+| [Apple 翻译](https://developer.apple.com/documentation/translation/translationsession) | macOS 15 及以上。在本机处理，按系统提示下载所需语言包 |
+| [微软翻译](https://learn.microsoft.com/en-us/rest/api/translator/translator/translate) | Azure Translator 密钥。区域资源还需填写资源区域，使用全球公共端点 |
+| [谷歌翻译](https://docs.cloud.google.com/translate/docs/reference/rest/v2/translate) | 启用 Cloud Translation Basic v2 的 Google Cloud API 密钥 |
+| AI 翻译 | 使用已配置的模型，支持自定义提示词、图片和追问 |
+
+前三种引擎无需配置 AI 模型。图片请先用 OCR 识别并仅发送文字。云端引擎仅接收按隐私设置处理的待译正文，可能产生服务商费用。「仅本机」会阻止微软和谷歌翻译。密钥在本机加密保存，同一引擎的动作共用，清空后保存即可移除。配置导出和同步只保留引擎选择。翻译失败时不会自动转给其他引擎。
+
+也可在「扩展与同步 → 动作扩展 → 翻译扩展」检查并安装三个独立命令。可按需授权自动化与历史记录。扩展命令固定使用授权引擎，展开命令即可配置对应云端密钥。任务流中的专用翻译步骤沿用该引擎，跳过模型选择。
 
 ## 扩展、同步与任务流
 
@@ -98,7 +115,7 @@ SnapAI 当前没有 Apple Developer ID,也没有 Apple notarization。浏览器�
 | 打开模型设置 | `Command + ,` | SnapAI 在前台时使用 |
 | 切换专注阅读 | `Shift + Command + F` | 在结果窗口使用 |
 | 提问 | `Option + A` | 对选中文字提问或解释 |
-| 翻译 | `Option + T` | 中英互译,只输出翻译结果 |
+| 翻译 | `Option + T` | 按动作设置选择翻译引擎和目标语言 |
 | 润色 | `Option + P` | 润色选中文字,默认进入替换确认 |
 | 总结 | `Option + S` | 总结选中文字 |
 | 解释代码 | `Option + E` | 解释选中的代码或配置 |

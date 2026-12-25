@@ -143,7 +143,7 @@ final class LaunchCoordinator {
                 workspace.showTransientStatus("正在生成回答，请稍后再发送。")
                 return false
             }
-            guard host.settings.providers.contains(where: AIRequestRouter.isProviderRequestReady) else {
+            guard action.usesTranslator || host.settings.providers.contains(where: AIRequestRouter.isProviderRequestReady) else {
                 workspace.showTransientStatus("请先配置服务商并启用模型。")
                 return false
             }

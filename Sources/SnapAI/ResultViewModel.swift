@@ -97,6 +97,8 @@ final class ResultViewModel: ObservableObject {
     var requestDiagnostics: AIRequestDiagnostics?
     var lastAutoScrollTime: TimeInterval = 0
     private var requestID = UUID()
+    private var translationTask: Task<Void, Never>?
+
     private var awaitsAutomaticWriteBack = false
     private var finishRequestUsage: (() -> Void)?
     var retainedImageData: Data?
@@ -133,6 +135,8 @@ final class ResultViewModel: ObservableObject {
         self.submissionCoordinator = ResultSubmissionCoordinator(settings: settings)
         self.operationCoordinator = ResultOperationCoordinator()
     }
+
+    deinit { translationTask?.cancel() }
 
     // #3 图片(来自截图/粘贴)
     var pendingCaptureMethod: TextCaptureMethod?
@@ -279,7 +283,7 @@ final class ResultViewModel: ObservableObject {
 
     func sendFollowUp() {
         let q = followUp.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !q.isEmpty, !isGenerating, validateExtension(action) else { return }
+        guard !action.usesTranslator, !q.isEmpty, !isGenerating, validateExtension(action) else { return }
         let assistantText = completeText
         guard let prepared = submissionCoordinator.prepare(text: q,
                                                            action: action,
@@ -311,8 +315,8 @@ final class ResultViewModel: ObservableObject {
 
     func retry() {
         guard !isGenerating, validateExtension(action) else { return }
-        var messages = submissionCoordinator.currentMessages()
-        if let session = conversationSession {
+        var messages = action.usesTranslator ? submissionCoordinator.messages : submissionCoordinator.currentMessages()
+        if !action.usesTranslator, let session = conversationSession {
             messages.removeAll { $0.role == .system }
             let prompt = session.followUpPrompt(settings: settings)
             if !prompt.isEmpty { messages.insert(ChatMessage(role: .system, content: prompt), at: 0) }
@@ -355,6 +359,8 @@ final class ResultViewModel: ObservableObject {
         finishRequestUsage?()
         finishRequestUsage = nil
         requestID = UUID()
+        translationTask?.cancel()
+        translationTask = nil
         client.cancel()
         streamingCoordinator.stopAndDiscardPendingPresentation()
         outputState.flush()
@@ -480,6 +486,8 @@ final class ResultViewModel: ObservableObject {
         finishRequestUsage?()
         finishRequestUsage = nil
         requestID = UUID()
+        translationTask?.cancel()
+        translationTask = nil
         client.cancel()
         isStreaming = false
         isGenerating = false
@@ -518,6 +526,12 @@ final class ResultViewModel: ObservableObject {
     private func runStream(hasImage: Bool, retry: Bool = false) {
         guard validateExtension(action) else { return }
         journalEntry = RequestJournal.Entry(retry: retry)
+        if action.usesTranslator {
+            runTranslation(hasImage: hasImage || sourceImageData != nil)
+            return
+        }
+        activeProviderName = ""
+        activeModelName = ""
         let input = ResultRequestPreparationInput(
             action: action,
             sourceText: sourceText,
@@ -541,6 +555,67 @@ final class ResultViewModel: ObservableObject {
             errorMessage = message
             updateRequestDiagnostics(diagnostics)
             finishMetrics(recordUsage: false, saveHistory: false)
+        }
+    }
+
+    private func runTranslation(hasImage: Bool) {
+        let engine = action.translationEngine
+        let text = submissionCoordinator.messages.last(where: { $0.role == .user })?.content ?? ""
+        activeProviderName = engine.title
+        activeModelName = engine.title
+        routeNote = engine.isCloud ? "云端文本翻译" : "本机翻译"
+        func reject(_ reason: String) {
+            errorMessage = reason
+            finishMetrics(recordUsage: false, saveHistory: false)
+        }
+        guard !hasImage else { return reject("此引擎只翻译文字。请先识别图片并仅发送文字，或切换到 AI 翻译。") }
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return reject("请输入待翻译的文字。") }
+        guard !engine.isCloud || !settings.localRoutesOnly else {
+            return reject("仅本机模式已阻止云端翻译。请切换到 Apple 翻译。")
+        }
+        let target = targetLanguage.resolved(for: text)
+        let summary = engine.title + " · " + target.rawValue + " · " + String(text.count) + " 字"
+        diagnosticText = ResultDiagnosticTextSnapshot(fullText: summary, briefText: summary)
+        routeNote = (engine.isCloud ? "云端翻译" : "本机翻译") + " · " + target.rawValue
+        let id = requestID
+        isStreaming = true
+        isGenerating = true
+        requestStartedAt = completionCoordinator.markRouteStarted()
+        translationTask = Task { [weak self, session] in
+            do {
+                try Task.checkCancellation()
+                let result: String
+                if engine == .apple {
+                    guard #available(macOS 15.0, *) else { throw ConversationFailure("Apple 翻译需要 macOS 15 或更高版本。") }
+                    result = try await AppleTranslation().translate(text, target: target)
+                } else {
+                    result = try await CloudTranslation.translate(text, target: target, engine: engine, session: session)
+                }
+                guard !result.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    throw ConversationFailure("未收到有效译文，请重试。")
+                }
+                guard let self, self.requestID == id, !Task.isCancelled else { return }
+                self.translationTask = nil
+                self.firstTokenAt = Date()
+                self.networkCompletedAt = self.firstTokenAt
+                _ = self.streamingCoordinator.appendContentToken(result, extractsThinkTags: false)
+                _ = self.streamingCoordinator.finish()
+                self.output = result
+                self.isGenerating = false
+                self.recordConversationOutput(isComplete: true)
+                self.finishMetrics(recordUsage: true, saveHistory: true)
+                self.finishPresentation()
+            } catch {
+                guard let self, self.requestID == id else { return }
+                self.translationTask = nil
+                self.networkCompletedAt = Date()
+                self.errorMessage = (error as? ConversationFailure)?.message ?? (error is CancellationError
+                    ? "翻译已取消。" : engine == .apple ? "Apple 翻译失败，请检查语种支持和系统翻译语言包。"
+                    : "无法连接到" + engine.title + "，请检查网络后重试。")
+                self.isStreaming = false
+                self.isGenerating = false
+                self.finishMetrics(recordUsage: false, saveHistory: false)
+            }
         }
     }
 

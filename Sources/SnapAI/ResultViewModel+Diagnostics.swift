@@ -33,10 +33,11 @@ extension ResultViewModel {
         requestDiagnostics?.visibleRouteExplanation
     }
     var routeStatusTitle: String {
-        requestDiagnostics?.visibleRouteStatusTitle ?? (settings.autoRouteEnabled ? "自动路由" : "固定模型")
+        if action.usesTranslator { return action.translationEngine.title }
+        return requestDiagnostics?.visibleRouteStatusTitle ?? (settings.autoRouteEnabled ? "自动路由" : "固定模型")
     }
     var activeContextSummaryText: String? {
-        guard settings.contextStatusSummary.hasActiveContext else { return nil }
+        guard !action.usesTranslator, settings.contextStatusSummary.hasActiveContext else { return nil }
         let summary = settings.contextStatusSummary
         return "\(summary.activeProfileName) · \(summary.activeContextCharacterCount) 字"
     }

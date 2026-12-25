@@ -1,6 +1,6 @@
 # SnapAI 文档索引
 
-更新于 2026-12-25。当前正式发布版本为 **4.1.0**，版本以 `Resources/Info.plist` 为准；各项验证状态见发布说明与验收记录。
+更新于 2026-12-25。当前正式发布版本为 **4.2.0**，版本以 `Resources/Info.plist` 为准；各项验证状态见发布说明与验收记录。
 
 ## 从这里开始
 
@@ -9,7 +9,7 @@
 | 安装、使用与开发命令 | [项目 README](../README.md) |
 | 了解上一轮工程检查结果和优化判断 | [项目检查与清理报告](reports/PROJECT_HEALTH_2026-10-25.md) |
 | 查看下一阶段优先级与验收标准 | [当前路线图](roadmap/ROADMAP_2026-10-25.md) |
-| 查看当前版本交付内容 | [4.1.0 发布说明](releases/RELEASE_NOTES_4.1.0.md) |
+| 查看当前版本交付内容 | [4.2.0 发布说明](releases/RELEASE_NOTES_4.2.0.md) |
 | 追问与任务记忆、请求记录 | [3.3.0 发布说明](releases/RELEASE_NOTES_3.3.0.md) |
 | 任务流与路由偏好 | [3.2.0 发布说明](releases/RELEASE_NOTES_3.2.0.md) |
 | 上下文、工作台、动作和自动化 | [3.1.0 发布说明](releases/RELEASE_NOTES_3.1.0.md) |

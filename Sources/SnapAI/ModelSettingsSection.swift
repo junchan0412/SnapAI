@@ -337,7 +337,9 @@ private struct RoutingPreviewView: View {
                         Text(sample == .image ? "300 字和一张图片" : "\(sample.count) 字")
                             .foregroundStyle(.secondary)
                     }
-                    if routes.isEmpty {
+                    if selected.usesTranslator {
+                        Text(selected.translationEngine.title + (sample == .image ? " · 请先识别图片文字" : " · 直接翻译正文"))
+                    } else if routes.isEmpty {
                         Text("暂无候选模型，请检查服务商和模型配置。")
                     }
                     ForEach(routes.prefix(settings.fallbackEnabled ? 3 : 1)) { route in

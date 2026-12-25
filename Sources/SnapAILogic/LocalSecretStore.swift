@@ -9,6 +9,9 @@ import Foundation
 /// 但也不等同于 Keychain 对同一用户进程的系统级隔离。
 package enum LocalSecretStore {
     private static let store = Store()
+    // Imported provider IDs must never address translation credentials.
+    package static let translationStore = Store(directoryURL: Store.defaultDirectoryURL()
+        .appendingPathComponent("Translation", isDirectory: true))
 
     package static func apiKey(for providerID: String) -> String {
         store.apiKey(for: providerID)
@@ -153,7 +156,7 @@ package enum LocalSecretStore {
             directoryURL.appendingPathComponent("provider-secrets.json", isDirectory: false)
         }
 
-        private static func defaultDirectoryURL() -> URL {
+        fileprivate static func defaultDirectoryURL() -> URL {
             if ProcessInfo.processInfo.environment["SNAPAI_LOGIC_TESTS"] == "1" {
                 return URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
                     .appendingPathComponent("SnapAI-LogicTests-\(ProcessInfo.processInfo.processIdentifier)", isDirectory: true)

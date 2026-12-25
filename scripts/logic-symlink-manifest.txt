@@ -92,6 +92,7 @@ TextCaptureDiagnostic.swift
 TextCaptureRecoveryGuide.swift
 TextDiff.swift
 TextWriteBackLogic.swift
+TranslationEngine.swift
 TypewriterBuffer.swift
 UpdateChecker.swift
 UsageDashboard.swift

@@ -130,14 +130,18 @@ final class SubmissionPipeline {
         let previewRequirement = preview.previewRequirement(userPreferenceEnabled: settings.privacyPreviewEnabled)
         let prepared = preview.preparedSubmission(userPreferenceEnabled: settings.privacyPreviewEnabled)
         guard previewRequirement.isRequired else { return prepared }
-        return confirmPrivacyPreview(preview, requirement: previewRequirement) ? prepared : nil
+        return confirmPrivacyPreview(preview, requirement: previewRequirement, translator: action.usesTranslator ? action.translationEngine : nil) ? prepared : nil
     }
 
     func confirmPrivacyPreview(_ preview: PrivacySubmissionPreview,
-                               requirement: PrivacyPreviewRequirement) -> Bool {
+                               requirement: PrivacyPreviewRequirement, translator: TranslationEngine? = nil) -> Bool {
         let alert = NSAlert()
         alert.messageText = "发送给 AI 前确认"
         alert.informativeText = requirement.confirmationMessage(redactionEnabled: preview.redactionEnabled)
+        if let translator {
+            alert.messageText = "确认使用" + translator.title
+            alert.informativeText = translator.isCloud ? "仅将下方待译正文发送至" + translator.title + "。" : "下方正文将在本机翻译。"
+        }
         alert.alertStyle = .informational
         alert.addButton(withTitle: "发送")
         alert.addButton(withTitle: "取消")

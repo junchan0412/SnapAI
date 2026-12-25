@@ -476,7 +476,7 @@ package struct ProviderUserAgentPreset: Identifiable, Equatable {
 
     package static let presets: [ProviderUserAgentPreset] = [
         ProviderUserAgentPreset(title: "系统默认", value: ""),
-        ProviderUserAgentPreset(title: "SnapAI 客户端", value: "SnapAI/" + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "4.1.0")),
+        ProviderUserAgentPreset(title: "SnapAI 客户端", value: "SnapAI/" + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "4.2.0")),
         ProviderUserAgentPreset(title: "Claude Code", value: "claude-cli/2.1.205 (external, cli)"),
         ProviderUserAgentPreset(title: "Codex 桌面端", value: "codex_desktop/0.179.0 (Mac OS; arm64)"),
         ProviderUserAgentPreset(title: "Codex CLI", value: "codex_cli_rs/0.179.0 (Mac OS; arm64)"),

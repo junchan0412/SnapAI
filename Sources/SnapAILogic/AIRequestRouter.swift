@@ -48,6 +48,7 @@ package enum AIRequestRouter {
                            hasImage: Bool,
                            routingTextCharacterCount: Int? = nil,
                            routingMetrics: RoutingMetricsTable = .empty) -> [AIRequestRoute] {
+        guard !action.usesTranslator else { return [] }
         let enabledProviders = settings.providers.filter { $0.isEnabled }
         guard !enabledProviders.isEmpty else { return [] }
         let requestReadyProviders = enabledProviders.filter { isProviderRequestReady($0) }

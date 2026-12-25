@@ -165,19 +165,22 @@ struct WorkflowView: View {
                     Button { modify(flow) { $0.steps.remove(at: i) } } label: { Image(systemName: "minus.circle") }
                         .accessibilityLabel("移除第 \(i+1) 步")
                 }.padding(10).snapAIGlassField()
-                Picker("首选模型", selection: Binding(get: { step.model }, set: { model in
-                    modify(flow) { $0.steps[i].model = model }
-                })) {
-                    Text("跟随动作").tag(ActionWorkflow.Model?.none)
-                    if let model = step.model, !model.available(in: settings) {
-                        Text("模型不可用 · " + model.name).tag(Optional(model))
-                    }
-                    ForEach(settings.providers.filter { $0.isEnabled }) { provider in
-                        ForEach(provider.enabledModelNames, id: \.self) { name in
-                            Text(provider.name + " / " + name).tag(Optional(ActionWorkflow.Model(providerID: provider.id, name: name)))
+                if settings.automationActions.first(where: { $0.id == step.actionID })?.usesTranslator != true {
+                    Picker("首选模型", selection: Binding(get: { step.model }, set: { model in
+                        modify(flow) { $0.steps[i].model = model }
+                    })) {
+                        Text("跟随动作").tag(ActionWorkflow.Model?.none)
+                        if let model = step.model, !model.available(in: settings) {
+                            Text("模型不可用 · " + model.name).tag(Optional(model))
                         }
-                    }
-                }.accessibilityLabel("第 \(i+1) 步首选模型").padding(.leading, 38)
+                        ForEach(settings.providers.filter { $0.isEnabled }) { provider in
+                            ForEach(provider.enabledModelNames, id: \.self) { name in
+                                Text(provider.name + " / " + name).tag(Optional(ActionWorkflow.Model(providerID: provider.id, name: name)))
+                            }
+                        }
+                    }.accessibilityLabel("第 \(i+1) 步首选模型").padding(.leading, 38)
+                }
+
             }
             Menu("添加步骤") {
                 ForEach(settings.automationActions) { action in
@@ -189,7 +192,8 @@ struct WorkflowView: View {
     }
 
     private func available(_ step: ActionWorkflow.Step) -> Bool {
-        settings.automationActions.contains { $0.id == step.actionID } && (step.model?.available(in: settings) ?? true)
+        guard let action = settings.automationActions.first(where: { $0.id == step.actionID }) else { return false }
+        return action.usesTranslator || (step.model?.available(in: settings) ?? true)
     }
 
     private func console(_ flow: ActionWorkflow) -> some View {

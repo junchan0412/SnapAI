@@ -41,7 +41,11 @@ struct ResultWorkspaceHeader: View {
                 languageMenu
             }
 
-            modelMenu
+            if action.usesTranslator && action.id.hasPrefix("extension:") {
+                Text(action.translationEngine.title).font(.callout)
+            } else {
+                modelMenu
+            }
 
             if let badge = statusBadgeText {
                 HStack(spacing: 4) {
@@ -134,7 +138,26 @@ struct ResultWorkspaceHeader: View {
 
     private var modelMenu: some View {
         Menu {
-            if switchableModels.isEmpty {
+            if isTranslation && !action.id.hasPrefix("extension:") {
+                Section("切换引擎并重译") {
+                    ForEach(TranslationEngine.allCases, id: \.self) { engine in
+                        Button {
+                            var next = action
+                            next.translationEngine = engine
+                            onSwitchAction(next)
+                        } label: {
+                            if engine == action.translationEngine {
+                                Label(engine.title, systemImage: "checkmark")
+                            } else {
+                                Text(engine.title)
+                            }
+                        }
+                    }
+                }
+            }
+            if action.usesTranslator {
+                Text("在动作设置中修改默认引擎")
+            } else if switchableModels.isEmpty {
                 Text("暂无可切换模型")
             } else {
                 ForEach(Array(switchableModels.enumerated()), id: \.offset) { _, item in
@@ -152,14 +175,14 @@ struct ResultWorkspaceHeader: View {
             }
         } label: {
             HStack(spacing: 4) {
-                Image(systemName: "cpu")
+                Image(systemName: action.usesTranslator ? "character.bubble" : "cpu")
                     .font(.system(size: 10.5, weight: .medium))
                     .foregroundStyle(.secondary)
                 Text(displayModelTitle)
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .frame(maxWidth: 140, alignment: .leading)
-                if switchableModels.count > 1 {
+                if isTranslation || switchableModels.count > 1 {
                     Image(systemName: "chevron.down")
                         .font(.system(size: 8.5, weight: .bold))
                         .foregroundStyle(.tertiary)
@@ -168,9 +191,9 @@ struct ResultWorkspaceHeader: View {
         }
         .buttonStyle(SnapAIChipButtonStyle())
         .fixedSize()
-        .disabled(isStreaming || switchableModels.isEmpty)
-        .help(providerName.isEmpty ? displayModelTitle : "\(providerName) · \(displayModelTitle)（点击切换模型并重试）")
-        .accessibilityLabel("当前模型：\(displayModelTitle)")
+        .disabled(isStreaming || (!isTranslation && switchableModels.isEmpty))
+        .help(isTranslation ? "切换翻译引擎并重译" : providerName.isEmpty ? displayModelTitle : "\(providerName) · \(displayModelTitle)（点击切换模型并重试）")
+        .accessibilityLabel(isTranslation ? "翻译引擎：" + action.translationEngine.title : "当前模型：\(displayModelTitle)")
     }
 
     private var languageMenu: some View {

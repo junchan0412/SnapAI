@@ -67,7 +67,7 @@ struct ResultView: View {
                     },
                     onChangeLanguage: vm.changeLanguage,
                     onOpenSavedSessions: { showConversationLibrary = true },
-                    onOpenModelCompare: onOpenModelCompare,
+                    onOpenModelCompare: vm.action.usesTranslator ? nil : onOpenModelCompare,
                     onClose: onClose
                 )
             }
@@ -276,20 +276,23 @@ struct ResultView: View {
 
                 ResultActionsToolbar(vm: vm,
                                      outputState: vm.outputState,
-                                     onOpenModelCompare: onOpenModelCompare)
+                                     onOpenModelCompare: vm.action.usesTranslator ? nil : onOpenModelCompare)
             }
 
-            FollowUpField(text: $vm.followUp,
-                          canSend: canSendFollowUp,
-                          onSubmit: vm.sendFollowUp,
-                          onHistoryUp: vm.followUpHistoryUp,
-                          onHistoryDown: vm.followUpHistoryDown,
-                          historyAvailable: vm.followUpHistoryCount > 0,
-                          shouldHandleHistoryNavigation: { text, direction in
-                              vm.shouldHandleFollowUpHistoryNavigation(currentText: text,
-                                                                       direction: direction)
-                          })
-                .disabled(vm.isGenerating)
+            if !vm.action.usesTranslator {
+                FollowUpField(text: $vm.followUp,
+                              canSend: canSendFollowUp,
+                              onSubmit: vm.sendFollowUp,
+                              onHistoryUp: vm.followUpHistoryUp,
+                              onHistoryDown: vm.followUpHistoryDown,
+                              historyAvailable: vm.followUpHistoryCount > 0,
+                              shouldHandleHistoryNavigation: { text, direction in
+                                  vm.shouldHandleFollowUpHistoryNavigation(currentText: text,
+                                                                           direction: direction)
+                              })
+                    .disabled(vm.isGenerating)
+            }
+
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -349,7 +352,7 @@ struct ResultView: View {
                 .foregroundStyle(SnapAIUI.StatusColor.error)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if let recovery = vm.errorRecoverySuggestionText {
+            if !vm.action.usesTranslator, let recovery = vm.errorRecoverySuggestionText {
                 Text(recovery)
                     .font(SnapAIUI.Typography.metaText)
                     .foregroundStyle(.secondary)
@@ -358,7 +361,9 @@ struct ResultView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             HStack(spacing: 8) {
-                if vm.errorRecoveryPrimaryAction == .settings {
+                if vm.action.usesTranslator {
+                    errorRetryButton(primary: true)
+                } else if vm.errorRecoveryPrimaryAction == .settings {
                     errorSettingsButton(primary: true)
                     errorRetryButton(primary: false)
                 } else {

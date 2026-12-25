@@ -341,7 +341,7 @@ struct ActionSettingsSection: View {
                                 }
                             }
                             if !isExpanded {
-                                Text(String(action.prompt.prefix(96)).replacingOccurrences(of: "\n", with: " "))
+                                Text(action.usesTranslator ? action.translationEngine.title : String(action.prompt.prefix(96)).replacingOccurrences(of: "\n", with: " "))
                                     .font(.system(size: 11))
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
@@ -418,23 +418,25 @@ struct ActionSettingsSection: View {
                     addAction(copy)
                 }
             }
-            DisclosureGroup("本地试填提示词") {
-                TextField("示例文字", text: $sample).accessibilityLabel("预览示例文字")
-                Text(action.render(text: sample)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-            }
-
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text("提示词模板 (Prompt)")
-                        .font(SnapAIUI.Typography.metaText.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Text("可用变量：{{text}} 选区文本 · {{lang}} 目标语言")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.tertiary)
+            if !action.usesTranslator {
+                DisclosureGroup("本地试填提示词") {
+                    TextField("示例文字", text: $sample).accessibilityLabel("预览示例文字")
+                    Text(action.render(text: sample)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                 }
-                promptEditor(text: bindingForAction(action.id, \.prompt, policy: .deferredSave), height: 108)
-                    .accessibilityLabel("\(action.name)的 Prompt")
+
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("提示词模板 (Prompt)")
+                            .font(SnapAIUI.Typography.metaText.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Text("可用变量：{{text}} 选区文本 · {{lang}} 目标语言")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.tertiary)
+                    }
+                    promptEditor(text: bindingForAction(action.id, \.prompt, policy: .deferredSave), height: 108)
+                        .accessibilityLabel("\(action.name)的 Prompt")
+                }
             }
 
             SnapAIFormDivider(inset: 0)
@@ -442,11 +444,19 @@ struct ActionSettingsSection: View {
             HStack(spacing: 20) {
                 Toggle("完成后进入差异替换确认", isOn: bindingForAction(action.id, \.replaceByDefault))
                 Toggle("保存到历史记录", isOn: bindingForAction(action.id, \.saveHistory))
-                Toggle("显示翻译语言选择", isOn: bindingForAction(action.id, \.isTranslation))
+                Toggle("翻译动作", isOn: bindingForAction(action.id, \.isTranslation))
             }
             .font(SnapAIUI.Typography.metaText)
 
             if action.isTranslation {
+                editorRow("翻译引擎") {
+                    Picker("翻译引擎", selection: bindingForAction(action.id, \.translationEngine)) {
+                        ForEach(TranslationEngine.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                    .labelsHidden()
+                    .accessibilityLabel("翻译引擎")
+                }
+                TranslationEngineSettings(engine: action.translationEngine).id(action.translationEngine)
                 editorRow("默认语种") {
                     Picker("", selection: bindingForAction(action.id, \.targetLanguage)) {
                         ForEach(TargetLanguage.allCases) { Text($0.rawValue).tag($0) }
@@ -464,18 +474,18 @@ struct ActionSettingsSection: View {
                             .accessibilityLabel("图标名称")
                             .textFieldStyle(.roundedBorder)
                     }
-                    actionProviderEditor(action)
-                    HStack(spacing: 12) {
-                        Toggle("启用推理模式 (Thinking)", isOn: bindingForAction(action.id, \.thinkingMode))
-                            .font(SnapAIUI.Typography.metaText)
-                        if action.thinkingMode {
-                            thinkingBudgetEditor(action)
+                    if !action.usesTranslator {
+                        actionProviderEditor(action)
+                        HStack(spacing: 12) {
+                            Toggle("启用推理模式 (Thinking)", isOn: bindingForAction(action.id, \.thinkingMode))
+                                .font(SnapAIUI.Typography.metaText)
+                            if action.thinkingMode { thinkingBudgetEditor(action) }
                         }
                     }
                 }
                 .padding(.top, 10)
             } label: {
-                Text("高级选项（指定专属模型、图标与推理预算）")
+                Text(action.usesTranslator ? "高级选项（图标）" : "高级选项（指定专属模型、图标与推理预算）")
                     .font(SnapAIUI.Typography.metaText)
                     .foregroundStyle(.secondary)
             }

@@ -10,6 +10,28 @@ func testExtensionsAndSync() {
     defer { try? fm.removeItem(at: root) }
     do {
         let source = AppSettings(), target = AppSettings()
+        let translators = try ExtensionPack.parse(Data(ExtensionPack.translationExample.utf8))
+        let translationSettings = AppSettings()
+        expect((try? translationSettings.install(translators, grants: [.model])) == nil, "model grant cannot authorize translation services")
+        try translationSettings.install(translators, grants: [.apple, .google, .microsoft])
+        let commands = translationSettings.extensions[0].actions
+        expect(commands.map(\.translationEngine) == [.apple, .microsoft, .google], "translation extension exposes all engines")
+        var selected = commands[0]
+        selected.targetLanguage = .french
+        expect(translationSettings.permits(selected) && !translationSettings.permits(selected, automation: true), "language changes retain manual-only grants")
+        selected.translationEngine = .google
+        expect(!translationSettings.permits(selected), "extension cannot change service")
+        let legacy = try JSONDecoder().decode(AIAction.self, from: Data(#"{"isTranslation":true}"#.utf8))
+        expect(legacy.translationEngine == .ai && !legacy.usesTranslator, "existing translations stay on AI")
+        let roundTrip = try JSONDecoder().decode([AIAction].self, from: JSONEncoder().encode(commands))
+        expect(roundTrip == commands, "translation engine survives serialization")
+        expect(TargetLanguage.auto.resolved(for: "今天天气很好。") == .english &&
+               TargetLanguage.auto.resolved(for: "Hello world") == .chinese &&
+               TargetLanguage.german.resolved(for: "你好") == .german, "automatic and explicit target language")
+        translationSettings.systemPrompt = "private context"
+        let payload = RequestSession.initialMessages(settings: translationSettings, action: commands[1], targetLanguage: .auto,
+            sourceText: "hello", imageData: nil, imageMimeType: "image/png", sourceContext: .make(appName: "Safari"))
+        expect(payload.messages.count == 1 && payload.messages.first?.content == "hello", "translator omits system and source context")
         let pack = try ExtensionPack.parse(Data(ExtensionPack.example.utf8))
         expect((try? source.install(pack, grants: [])) == nil, "model access requires explicit approval")
         expect((try? ExtensionPack.parse(Data(repeating: 0, count: 256_001))) == nil, "extension file size is bounded")

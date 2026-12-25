@@ -1,4 +1,5 @@
 import AppKit
+import Translation
 import Foundation
 import SnapAILogic
 
@@ -69,6 +70,72 @@ func runAutomationActionRuntimeTests() async -> [String] {
         check(granted.text == "extension result" && settings.history.isEmpty, "automation grant does not grant history")
         settings.extensions.removeAll()
     } catch { failures.append("Extension automation fixture: " + error.localizedDescription) }
+    if ProcessInfo.processInfo.environment["SNAPAI_LOGIC_TESTS"] == "1" {
+        var translation = AIAction(name: "Translation fixture", prompt: "private prompt {{text}}",
+                                   isTranslation: true, translationEngine: .microsoft, saveHistory: false)
+        settings.providers = []
+        defer {
+            settings.providers = [provider]
+            _ = TranslationCredentials().save(for: .microsoft)
+            _ = TranslationCredentials().save(for: .google)
+        }
+        StreamFixtureProtocol.store.reset([(200, #"[{"translations":[{"text":"你好"}]}]"#)])
+        _ = TranslationCredentials().save(for: .microsoft)
+        let missing = await execute(executingAction: translation)
+        check(missing.status == "failed" && StreamFixtureProtocol.store.requests().isEmpty, "missing translation key fails locally")
+        check(TranslationCredentials(key: "fixture-azure", region: "EastAsia").save(for: .microsoft), "save isolated Azure fixture")
+        settings.localRoutesOnly = true
+        let denied = await execute(executingAction: translation)
+        check(denied.status == "failed" && StreamFixtureProtocol.store.requests().isEmpty, "local-only rejects cloud translation")
+        settings.localRoutesOnly = false
+        let microsoft = await execute(text: "Hello world", executingAction: translation)
+        let request = StreamFixtureProtocol.store.requests().first
+        let input = try? JSONDecoder().decode([[String:String]].self, from: request?.body ?? Data())
+        check(microsoft.text == "你好" && request?.url == "https://api.cognitive.microsofttranslator.com/translate?api-version=3.0&to=zh-Hans" &&
+              request?.headers["ocp-apim-subscription-key"] == "fixture-azure" && request?.headers["ocp-apim-subscription-region"] == "eastasia" &&
+              input == [["Text":"Hello world"]], "Microsoft works without an AI provider and receives only source text")
+        translation.translationEngine = .google
+        translation.targetLanguage = .chinese
+        check(TranslationCredentials(key: "fixture-google").save(for: .google), "save isolated Google fixture")
+        StreamFixtureProtocol.store.reset([(200, #"{"data":{"translations":[{"translatedText":"世界"}]}}"#)])
+        let google = await execute(text: "world", executingAction: translation)
+        let g = StreamFixtureProtocol.store.requests().first
+        let body = try? JSONDecoder().decode([String:String].self, from: g?.body ?? Data())
+        check(google.text == "世界" && g?.url == "https://translation.googleapis.com/language/translate/v2" &&
+              g?.headers["x-goog-api-key"] == "fixture-google" && body == ["target":"zh-CN", "format":"text", "q":"world"],
+              "Google uses header credentials and a plain-text request")
+        check(translation.actionTemplateAction.aiAction.translationEngine == .google, "library preserves translation engine")
+        let vm = ResultViewModel(settings: settings, session: session)
+        let oldSystem = settings.systemPrompt
+        settings.systemPrompt = "private context"
+        let success = #"{"data":{"translations":[{"translatedText":"再次翻译"}]}}"#
+        StreamFixtureProtocol.store.reset([(200, success), (200, success)])
+        vm.start(text: "world", action: translation)
+        for _ in 0..<100 where vm.isGenerating { try? await Task.sleep(for: .milliseconds(10)) }
+        vm.retry()
+        for _ in 0..<100 where vm.isGenerating { try? await Task.sleep(for: .milliseconds(10)) }
+        check(vm.completeText == "再次翻译" && vm.submissionPrivacy?.systemPromptCharacterCount == 0 &&
+              vm.comparisonMessages.count == 1 && StreamFixtureProtocol.store.requests().count == 2,
+              "retry preview and request contain only translation text")
+        settings.systemPrompt = oldSystem
+        for status in [403, 429, 200] {
+            StreamFixtureProtocol.store.reset([(status, "private server response")])
+            let failed = await execute(executingAction: translation)
+            check(failed.status == "failed" && failed.error?.message.contains("private") == false && StreamFixtureProtocol.store.requests().count == 1,
+                  "translation errors omit server content and never fall back")
+        }
+        StreamFixtureProtocol.store.resetPlans([.init(chunks: [(1, "late")])])
+        let timeout = await execute(timeout: 0.1, executingAction: translation)
+        check(timeout.error?.code == "timed_out", "translation obeys automation cancellation")
+        if #available(macOS 26.0, *),
+           await LanguageAvailability().status(from: .init(identifier: "en"), to: .init(identifier: "zh-Hans")) == .installed {
+            translation.translationEngine = .apple
+            settings.localRoutesOnly = true
+            let apple = await execute(timeout: 30, text: "Hello world", executingAction: translation)
+            check(apple.status == "succeeded" && apple.text.contains("世界"), "installed Apple translation via Shortcuts")
+            settings.localRoutesOnly = false
+        }
+    }
     for invalid in [0.0, -1, 601, .nan, .infinity] {
         let rejected = await execute(timeout: invalid)
         check(rejected.error?.code == "invalid_timeout", "invalid timeouts fail before starting a request")

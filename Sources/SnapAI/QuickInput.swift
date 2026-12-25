@@ -93,6 +93,10 @@ final class QuickInputModel: ObservableObject {
             return
         }
         guard let act = currentAction else { return }
+        if act.usesTranslator && submission.imageData != nil {
+            showTransientStatus("请先识别图片并仅发送文字，或改用 AI 翻译。", autoDismiss: 4)
+            return
+        }
         transientWork?.cancel()
         transientStatus = nil
         guard onSubmit?(submission.text, act, submission.imageData, submission.imageMimeType) == true else {

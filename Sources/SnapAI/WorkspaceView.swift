@@ -18,7 +18,7 @@ struct WorkspaceView: View {
                         Image(systemName: "network").font(.title2).foregroundStyle(Color.accentColor)
                         VStack(alignment: .leading, spacing: 4) {
                             Text("连接第一个模型").font(.headline)
-                            Text("可先写下问题，再选择本机模型或云端服务商。草稿会保留。")
+                            Text("AI 动作需要模型。Apple、微软和谷歌翻译可在动作设置中单独启用。")
                                 .foregroundStyle(SnapAIUI.Surface.caption)
                         }
                         Spacer()
