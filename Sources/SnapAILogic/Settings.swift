@@ -25,6 +25,7 @@ package enum ResultPanelDismissMode: String, CaseIterable, Codable {
 
 /// 全局设置,持久化到 UserDefaults
 package final class AppSettings: ObservableObject, Codable {
+    package let requestJournal = RequestJournal()
     package static let shared = AppSettings.load()
     package static let currentSchemaVersion = 2
     package static let defaultPanelWidth: Double = 600

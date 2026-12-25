@@ -50,6 +50,21 @@ package struct ConversationCompression: Codable, Equatable, Identifiable {
     package var summary: String
 }
 
+package struct TaskMemory: Codable, Identifiable, Equatable {
+    package let id: UUID
+    package let created: Date
+    package let sourceID: String?
+    package var text: String
+    package var enabled: Bool
+    package init(text: String, sourceID: String? = nil) {
+        self.id = UUID()
+        self.created = Date()
+        self.sourceID = sourceID
+        self.text = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(2000))
+        self.enabled = true
+    }
+}
+
 package struct ConversationSession: Codable, Equatable, Identifiable {
     package var id: String
     package var createdAt: Date
@@ -60,6 +75,15 @@ package struct ConversationSession: Codable, Equatable, Identifiable {
     package var sourceImageMimeType: String
     package var sourceImageWasSubmitted: Bool?
     package var messages: [ConversationMessage]
+    // nil follows the global selection for legacy conversations. Empty explicitly opts out.
+    package var projectID: String?
+    package var taskMemories: [TaskMemory]?
+
+    package func followUpPrompt(settings: AppSettings) -> String {
+        let base = settings.systemPrompt(forProject: projectID ?? settings.activeContextProfileID)
+        let notes = (taskMemories ?? []).filter(\.enabled).map(\.text).joined(separator: "\n")
+        return notes.isEmpty ? base : [base, "已确认的任务记忆\n" + notes].filter { !$0.isEmpty }.joined(separator: "\n\n")
+    }
     package private(set) var parentSessionID: String?
     package private(set) var branchPointMessageID: String?
     package private(set) var compressions: [ConversationCompression]
@@ -144,6 +168,7 @@ package struct ConversationSession: Codable, Equatable, Identifiable {
         branch.branchPointMessageID = boundary >= 0 ? messages[boundary].id : nil
         branch.messages = Array(messages.prefix(boundary + 1))
         let retainedIDs = Set(branch.messages.map(\.id))
+        branch.taskMemories = taskMemories?.filter { $0.sourceID.map(retainedIDs.contains) ?? true }
         branch.compressions = compressions.filter { retainedIDs.contains($0.throughMessageID) }
         if !branch.compressions.contains(where: { $0.id == activeCompressionID }) {
             branch.activeCompressionID = nil

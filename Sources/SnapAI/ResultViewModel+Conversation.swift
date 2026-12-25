@@ -12,14 +12,24 @@ extension ResultViewModel {
             return submissionCoordinator.followUpMessages(assistantText: assistantText, userText: userText)
         }
         var messages = conversationSession.contextMessages.filter { $0.role != .system }
-        if !settings.effectiveSystemPrompt.isEmpty {
-            messages.insert(ChatMessage(role: .system, content: settings.effectiveSystemPrompt), at: 0)
+        let prompt = conversationSession.followUpPrompt(settings: settings)
+        if !prompt.isEmpty {
+            messages.insert(ChatMessage(role: .system, content: prompt), at: 0)
         }
         if conversationSession.messages.last?.role != .assistant, !assistantText.isEmpty {
             messages.append(ChatMessage(role: .assistant, content: assistantText))
         }
         messages.append(ChatMessage(role: .user, content: userText))
         return messages
+    }
+
+    func setMemory(project: String?, notes: [TaskMemory]) {
+        guard !isGenerating, var session = conversationSession else { return }
+        session.projectID = project
+        session.taskMemories = notes
+        conversationSession = session
+        if session.action.saveHistory, settings.historyLimit > 0, settings.historyContentStorage == .full,
+           !contentExportProtectionEnabled { _ = persistConversation() }
     }
 
     func recordConversationOutput(isComplete: Bool) {

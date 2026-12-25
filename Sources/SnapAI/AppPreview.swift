@@ -85,6 +85,21 @@ final class AppPreviewDelegate: NSObject, NSApplicationDelegate {
         settings.onboardingDone = true
         settings.history = Self.historyEntries
         settings.actionUsageCounts = ["提问": 42, "翻译": 26, "润色": 18, "总结": 12]
+        if surface == "activity" {
+            for n in 1...5 {
+                let entry = RequestJournal.Entry(retry: n == 4, start: Date().addingTimeInterval(-Double(n)))
+                let input = ResultRequestPreparationInput(action: settings.actions[0], sourceText: Self.source,
+                    history: [], explicitHasImage: false, captureMethod: nil, sourceContext: nil, submissionPrivacy: nil)
+                if case .ready(let request) = ResultRequestPreparationCoordinator(settings: settings).prepare(input),
+                   let route = request.routes.first {
+                    var diagnostics = request.diagnostics
+                    diagnostics.mark(route: route, status: n == 2 ? .failed : n == 3 ? .running : .succeeded,
+                                     elapsedMilliseconds: n * 1000)
+                    settings.requestJournal.finish(entry, status: n == 2 ? .failed : n == 3 ? .cancelled : .succeeded,
+                                                   first: entry.start.addingTimeInterval(0.3), diagnostics: diagnostics)
+                }
+            }
+        }
         if surface == "workflow" {
             let steps = [AIAction.summarizeName, AIAction.translateName, AIAction.polishName].compactMap { name in
                 settings.actions.first { $0.name == name }.map { ActionWorkflow.Step(actionID: $0.id, review: true) }
@@ -122,6 +137,7 @@ final class AppPreviewDelegate: NSObject, NSApplicationDelegate {
         case "welcome": windows?.showOnboarding()
         case "context": windows?.showSettings(section: .context)
         case "workflow": windows?.showSettings(section: .workflow)
+        case "activity": windows?.showSettings(section: .activity)
         case "actions": windows?.showSettings(section: .actions)
         case "provider": windows?.showSettings(section: .provider)
         case "model", "settings", "empty-settings": windows?.showSettings(section: .model)
