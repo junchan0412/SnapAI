@@ -1799,7 +1799,15 @@ func testProviderIconsAndSidebarMigration() {
 }
 
 func testAppIconPreferencesRoundTripThroughSettingsAndCloudPayload() {
-    expect(AppIconStyle.allCases.count == 6, "ships six curated app icon themes")
+    for style in [AppIconStyle.pearl, .orbit] {
+        for dark in [false, true] {
+            let name = style.resourceName(isDark: dark)
+            let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+                .deletingLastPathComponent().deletingLastPathComponent()
+                .appendingPathComponent("Resources/\(name).png")
+            expect(NSImage(contentsOf: url)?.isValid == true, "bundled icon decodes: \(name)")
+        }
+    }
     expect(AppIconAppearance.system.resourceName(for: .aurora, systemIsDark: false) == "AppIcon-Aurora-Light",
            "system appearance resolves light aurora icon")
     expect(AppIconAppearance.system.resourceName(for: .aurora, systemIsDark: true) == "AppIcon-Aurora-Dark",
@@ -1920,6 +1928,15 @@ func testProviderCatalogPresetsModelGroupingAndRecommendations() {
     expect(groups.contains { $0.name == "GPT" } && groups.contains { $0.name == "Claude" } && groups.last?.name == "辅助 / 嵌入与语音",
            "model catalog groups models by family and puts auxiliary models last")
 
+    let inactive = (1...45).map { AIModelEntry(name: "gpt-\($0)", enabled: false) }
+    let active = [AIModelEntry(name: "gpt-99"), AIModelEntry(name: "gpt-88")]
+    var longCatalog = openAI
+    longCatalog.models = inactive + active
+    expect(ProviderModelCatalog.enabledFirst(longCatalog.models) == active + inactive,
+           "connection menu includes enabled models beyond the old 40 item limit in automatic selection order")
+    expect(ProviderModelCatalog.groupedModels(for: longCatalog).first?.models == active + inactive,
+           "catalog prioritizes enabled models within each family")
+    expect(longCatalog.models == inactive + active, "display order preserves the stored catalog")
     let reasoningOnly = ProviderModelCatalog.filteredModels(for: openAI, query: "", filter: .reasoning)
     expect(reasoningOnly.contains { $0.name == "o4-mini" }, "reasoning filter matches reasoning-capable models")
     expect(ProviderModelCatalog.formattedContextTokens(1_000_000) == "1M" && ProviderModelCatalog.formattedContextTokens(128_000) == "128K",
@@ -2042,6 +2059,14 @@ func testSettingsSectionRestoresIndependentProviderSidebar() {
 }
 
 func testOpenAIResponsesModeAndCustomUserAgent() {
+    let presets = ProviderUserAgentPreset.presets
+    expect(presets.first?.value == "", "system UA remains the default")
+    expect(Set(presets.map(\.value)).count == presets.count, "UA presets are distinct")
+    for title in ["Claude Code", "Codex 桌面端", "Codex CLI"] {
+        let value = presets.first { $0.title == title }?.value ?? ""
+        expect(!value.isEmpty && AppSettings.sanitizedCustomUserAgent(value) == value,
+               "\(title) has a valid editable User-Agent")
+    }
     // 1) URL 规范化剥离 /responses，实时预览指向 /responses
     expect(AIClient.normalizedBase("https://api.openai.com/v1/responses", proto: .openAI) == "https://api.openai.com/v1",
            "normalizedBase strips pasted /responses suffix")

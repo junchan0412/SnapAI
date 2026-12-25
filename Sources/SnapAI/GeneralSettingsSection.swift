@@ -63,7 +63,7 @@ struct GeneralSettingsSection: View {
             .accessibilityLabel("图标外观模式")
             .onChange(of: settings.appIconAppearance) { commit() }
         } content: {
-            HStack(spacing: 10) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 98), spacing: 10)], spacing: 10) {
                 ForEach(AppIconStyle.allCases) { style in
                     appIconThemeCard(style: style, isDark: previewIsDark)
                 }

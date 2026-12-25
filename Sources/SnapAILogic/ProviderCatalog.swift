@@ -385,6 +385,11 @@ package enum ProviderModelCatalog {
         }
     }
 
+    /// Keep the provider's order within each group, including the automatic first choice.
+    package static func enabledFirst(_ entries: [AIModelEntry]) -> [AIModelEntry] {
+        entries.filter(\.enabled) + entries.filter { !$0.enabled }
+    }
+
     package static func groupedModels(for provider: AIProvider,
                                       query: String = "",
                                       filter: ProviderModelFilter = .all) -> [ProviderModelGroup] {
@@ -408,7 +413,7 @@ package enum ProviderModelCatalog {
         }
         return sortedNames.compactMap { name in
             guard let models = buckets[name], !models.isEmpty else { return nil }
-            return ProviderModelGroup(name: name, models: models)
+            return ProviderModelGroup(name: name, models: enabledFirst(models))
         }
     }
 
@@ -471,17 +476,15 @@ package struct ProviderUserAgentPreset: Identifiable, Equatable {
 
     package static let presets: [ProviderUserAgentPreset] = [
         ProviderUserAgentPreset(title: "系统默认", value: ""),
-        ProviderUserAgentPreset(title: "SnapAI 客户端", value: "SnapAI/2.6.1"),
+        ProviderUserAgentPreset(title: "SnapAI 客户端", value: "SnapAI/" + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "4.1.0")),
+        ProviderUserAgentPreset(title: "Claude Code", value: "claude-cli/2.1.205 (external, cli)"),
+        ProviderUserAgentPreset(title: "Codex 桌面端", value: "codex_desktop/0.179.0 (Mac OS; arm64)"),
+        ProviderUserAgentPreset(title: "Codex CLI", value: "codex_cli_rs/0.179.0 (Mac OS; arm64)"),
         ProviderUserAgentPreset(title: "Chrome 浏览器 (macOS)",
                                 value: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36"),
         ProviderUserAgentPreset(title: "OpenAI Node SDK", value: "OpenAI/JS 4.104.0"),
         ProviderUserAgentPreset(title: "OpenAI Python SDK", value: "OpenAI/Python 1.82.0"),
         ProviderUserAgentPreset(title: "Anthropic SDK", value: "Anthropic/JS 0.52.0"),
-        ProviderUserAgentPreset(title: "Claude Code", value: "claude-code"),
-        ProviderUserAgentPreset(title: "Codex 桌面端", value: "codex-desktop"),
-        ProviderUserAgentPreset(title: "Codex CLI", value: "codex-cli"),
-        ProviderUserAgentPreset(title: "ChatGPT", value: "ChatGPT"),
-        ProviderUserAgentPreset(title: "Antigravity", value: "Antigravity"),
         ProviderUserAgentPreset(title: "curl", value: "curl/8.7.1")
     ]
 }

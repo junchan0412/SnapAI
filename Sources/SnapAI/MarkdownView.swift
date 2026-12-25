@@ -19,8 +19,11 @@ struct MarkdownView: View, Equatable {
         Group {
             if let presentation = model.presentation(for: text) {
                 content(presentation)
-                    .onAppear {
-                        guard notifiedPresentationText != text else { return }
+                    .task(id: text) {
+                        // The first layout can still be displaying the plain-text fallback.
+                        // Let the lazy stack register its scroll target before notifying the reader.
+                        try? await Task.sleep(for: .milliseconds(32))
+                        guard !Task.isCancelled, notifiedPresentationText != text else { return }
                         notifiedPresentationText = text
                         onPresentationReady()
                     }

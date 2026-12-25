@@ -475,7 +475,6 @@ struct ProviderSettingsSection: View {
                     detailDiagnosticBanner(provider)
                     detailConnectionCard(provider)
                     detailEnabledModelsCard(provider)
-                    detailUserAgentCard(provider)
                     detailAdvancedCard(provider)
                     detailFooterRow(provider)
                 }
@@ -737,7 +736,7 @@ struct ProviderSettingsSection: View {
         let preview = AIClient.resolvedEndpointPreview(for: provider, model: selectedTestModels[provider.id])
         let descriptor = ProviderCatalog.descriptor(for: provider)
 
-        return SnapAISectionGroup("连接配置", subtitle: provider.isAppleOnDevice ? "由当前 macOS 系统端侧模型提供支持" : "协议、密钥、端点与实时连通性校验") {
+        return SnapAISectionGroup("连接配置", subtitle: provider.isAppleOnDevice ? "由当前 macOS 系统端侧模型提供支持" : "协议、密钥、端点、UA 与连通性测试") {
             EmptyView()
         } content: {
             VStack(alignment: .leading, spacing: 0) {
@@ -992,6 +991,8 @@ struct ProviderSettingsSection: View {
                     .padding(.vertical, 11)
 
                     SnapAIFormDivider()
+                    providerUserAgentSection(provider)
+                    SnapAIFormDivider()
                 }
 
                 // 连通性检测行
@@ -1001,7 +1002,7 @@ struct ProviderSettingsSection: View {
     }
 
     private func connectionTestRow(_ provider: AIProvider) -> some View {
-        let models = provider.models
+        let models = ProviderModelCatalog.enabledFirst(provider.models)
         let selectedTestModel = selectedTestModels[provider.id]
         let activeTestLabel: String = {
             if provider.isAppleOnDevice { return AppleOnDeviceModel.modelName }
@@ -1030,17 +1031,15 @@ struct ProviderSettingsSection: View {
                     }
                     if !models.isEmpty {
                         Divider()
-                        ForEach(models.sorted { lhs, rhs in
-                            if lhs.enabled != rhs.enabled { return lhs.enabled && !rhs.enabled }
-                            return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
-                        }.prefix(40)) { entry in
+                        ForEach(models) { entry in
+                            let title = entry.enabled ? entry.name : "\(entry.name)（未启用）"
                             Button {
                                 selectedTestModels[provider.id] = entry.name
                             } label: {
                                 if selectedTestModel == entry.name {
-                                    Label(entry.name, systemImage: "checkmark")
+                                    Label(title, systemImage: "checkmark")
                                 } else {
-                                    Text(entry.enabled ? entry.name : "\(entry.name)（未启用）")
+                                    Text(title)
                                 }
                             }
                         }
@@ -1336,7 +1335,6 @@ struct ProviderSettingsSection: View {
             provider.temperature.map { String(format: "Temp %.2f", $0) },
             provider.maxTokens.map { "Max \($0)" },
             provider.requestTimeout.map { "超时 \(Int($0))s" },
-            provider.effectiveCustomUserAgent != nil ? "自定义 UA" : nil,
             customCount > 0 ? "\(customCount) 个自定义请求头" : nil
         ].compactMap { $0 }
 
@@ -1355,7 +1353,7 @@ struct ProviderSettingsSection: View {
                         Text("高级连接参数与请求头")
                             .font(SnapAIUI.Typography.sectionTitle)
                             .foregroundStyle(.primary)
-                        Text(subtitleParts.isEmpty ? "沿用全局 Temperature、输出上限、超时、默认 UA 与请求头" : subtitleParts.joined(separator: " · "))
+                        Text(subtitleParts.isEmpty ? "沿用默认温度、输出上限与超时设置" : subtitleParts.joined(separator: " · "))
                             .font(SnapAIUI.Typography.metaText)
                             .foregroundStyle(.secondary)
                     }
@@ -1385,85 +1383,78 @@ struct ProviderSettingsSection: View {
         .snapAIGlassCard()
     }
 
-    private func detailUserAgentCard(_ provider: AIProvider) -> some View {
-        SnapAISectionGroup("User-Agent (UA)", subtitle: provider.effectiveCustomUserAgent == nil ? "发送给该服务商的常见客户端标识" : "已覆盖系统默认 User-Agent") {
-            Menu {
-                ForEach(ProviderUserAgentPreset.presets) { preset in
-                    Button(preset.title) {
-                        guard SettingsPageBinding.setProviderValue(settings, providerID: provider.id, keyPath: \.customUserAgent, to: preset.value) else { return }
-                        tester.clearResult(for: provider.id)
-                        commit()
-                    }
-                }
-            } label: {
-                Label("常用预设", systemImage: "text.badge.checkmark")
-            }
-            .buttonStyle(SnapAISecondaryButtonStyle(compact: true))
-        } content: {
-            providerUserAgentSection(provider)
-        }
-    }
-
     private func providerUserAgentSection(_ provider: AIProvider) -> some View {
-        let validationIssue = AIProvider.customUserAgentValidationIssue(provider.customUserAgent)
-        return VStack(alignment: .leading, spacing: 7) {
-            HStack(spacing: 8) {
-                Text("User-Agent (UA)")
-                    .font(SnapAIUI.Typography.metaText.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                if provider.effectiveCustomUserAgent != nil {
-                    Text("已覆盖")
-                        .font(.caption2.weight(.medium))
-                        .foregroundStyle(Color.accentColor)
-                }
+        let issue = AIProvider.customUserAgentValidationIssue(provider.customUserAgent)
+        let hasHeader = provider.customHeaders.contains {
+            $0.isUsableForRequest && $0.trimmedName.lowercased() == "user-agent"
+        }
+        let current = ProviderUserAgentPreset.presets.first { $0.value == provider.customUserAgent }
+        let binding = Binding<String>(
+            get: { SettingsPageBinding.providerValue(settings, providerID: provider.id, keyPath: \.customUserAgent) },
+            set: { value in
+                guard SettingsPageBinding.setProviderValue(settings, providerID: provider.id,
+                                                           keyPath: \.customUserAgent, to: value) else { return }
+                tester.cancel(providerID: provider.id)
+                tester.clearResult(for: provider.id)
+                applyCommit(.deferredSave)
             }
-
-            HStack(spacing: 6) {
-                TextField("留空使用系统默认 User-Agent",
-                          text: Binding(
-                            get: { SettingsPageBinding.providerValue(settings, providerID: provider.id, keyPath: \.customUserAgent) },
-                            set: { newValue in
-                                guard SettingsPageBinding.setProviderValue(settings, providerID: provider.id, keyPath: \.customUserAgent, to: newValue) else { return }
-                                tester.clearResult(for: provider.id)
-                                applyCommit(.deferredSave)
-                            }
-                          ),
-                          onCommit: commit)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 11.5, design: .monospaced))
-                    .accessibilityLabel("自定义 User-Agent")
-
-                if !provider.customUserAgent.isEmpty {
-                    Button {
-                        guard SettingsPageBinding.setProviderValue(settings, providerID: provider.id, keyPath: \.customUserAgent, to: "") else { return }
-                        tester.clearResult(for: provider.id)
-                        commit()
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(.tertiary)
+        )
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                Text("User-Agent")
+                    .font(SnapAIUI.Typography.bodyText.weight(.medium))
+                    .frame(width: 78, alignment: .leading)
+                HStack(spacing: 5) {
+                    TextField("留空使用系统默认 UA", text: binding, onCommit: commit)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 11.5, design: .monospaced))
+                        .accessibilityLabel("自定义 User-Agent")
+                    if !provider.customUserAgent.isEmpty {
+                        Button {
+                            binding.wrappedValue = ""
+                            commit()
+                        } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("恢复系统默认 User-Agent")
                     }
-                    .buttonStyle(.plain)
-                    .help("恢复系统默认 User-Agent")
-                    .accessibilityLabel("清空自定义 User-Agent")
                 }
+                .padding(.horizontal, 9)
+                .padding(.vertical, 6)
+                .snapAIGlassField(radius: 7)
+                Menu {
+                    ForEach(ProviderUserAgentPreset.presets) { preset in
+                        Button {
+                            binding.wrappedValue = preset.value
+                            commit()
+                        } label: {
+                            if current == preset {
+                                Label(preset.title, systemImage: "checkmark")
+                            } else {
+                                Text(preset.title)
+                            }
+                        }
+                    }
+                } label: {
+                    Label(current?.title ?? "自定义", systemImage: "text.badge.checkmark")
+                }
+                .buttonStyle(SnapAISecondaryButtonStyle(compact: true))
+                .fixedSize()
+                .accessibilityLabel("User-Agent 常用预设")
+                .accessibilityValue(current?.title ?? "自定义")
+                .help("选择 UA 预设，可在左侧修改。用于对话、连接测试和拉取模型。")
             }
-            .padding(.horizontal, 9)
-            .padding(.vertical, 6)
-            .snapAIGlassField(radius: 7)
-
-            if let validationIssue {
-                Text(validationIssue)
-                    .font(.caption2)
-                    .foregroundStyle(SnapAIUI.StatusColor.warning)
-            } else {
-                Text("应用到该服务商的流式对话、连接测试与模型拉取请求，可绕过中转站或 WAF 对默认客户端 UA 的限制。")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+            if let issue {
+                Text(issue).font(.caption2).foregroundStyle(SnapAIUI.StatusColor.warning)
+            }
+            if hasHeader {
+                Text("高级设置中的 User-Agent 请求头会覆盖这里的值。请先停用该请求头。")
+                    .font(.caption2).foregroundStyle(SnapAIUI.StatusColor.warning)
             }
         }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
     }
 
     @ViewBuilder

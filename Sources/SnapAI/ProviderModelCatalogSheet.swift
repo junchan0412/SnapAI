@@ -252,10 +252,7 @@ struct ProviderModelCatalogSheet: View {
             if !isCollapsed {
                 SnapAIFormDivider(inset: 0)
                 VStack(spacing: 0) {
-                    ForEach(Array(group.models.sorted { lhs, rhs in
-                        if lhs.enabled != rhs.enabled { return lhs.enabled && !rhs.enabled }
-                        return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
-                    }.enumerated()), id: \.element.id) { index, entry in
+                    ForEach(Array(group.models.enumerated()), id: \.element.id) { index, entry in
                         catalogModelRow(provider, entry: entry)
                         if index < group.models.count - 1 {
                             SnapAIFormDivider(inset: 12)
