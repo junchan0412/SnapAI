@@ -475,6 +475,7 @@ struct ProviderSettingsSection: View {
                     detailDiagnosticBanner(provider)
                     detailConnectionCard(provider)
                     detailEnabledModelsCard(provider)
+                    detailUserAgentCard(provider)
                     detailAdvancedCard(provider)
                     detailFooterRow(provider)
                 }
@@ -1029,7 +1030,10 @@ struct ProviderSettingsSection: View {
                     }
                     if !models.isEmpty {
                         Divider()
-                        ForEach(models.prefix(40)) { entry in
+                        ForEach(models.sorted { lhs, rhs in
+                            if lhs.enabled != rhs.enabled { return lhs.enabled && !rhs.enabled }
+                            return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+                        }.prefix(40)) { entry in
                             Button {
                                 selectedTestModels[provider.id] = entry.name
                             } label: {
@@ -1369,8 +1373,6 @@ struct ProviderSettingsSection: View {
                     providerParams(provider)
                     if !provider.isAppleOnDevice {
                         SnapAIFormDivider(inset: 0)
-                        providerUserAgentSection(provider)
-                        SnapAIFormDivider(inset: 0)
                         ProviderCustomHeadersEditor(providerID: provider.id,
                                                     settings: settings,
                                                     commit: commit,
@@ -1383,6 +1385,25 @@ struct ProviderSettingsSection: View {
         .snapAIGlassCard()
     }
 
+    private func detailUserAgentCard(_ provider: AIProvider) -> some View {
+        SnapAISectionGroup("User-Agent (UA)", subtitle: provider.effectiveCustomUserAgent == nil ? "发送给该服务商的常见客户端标识" : "已覆盖系统默认 User-Agent") {
+            Menu {
+                ForEach(ProviderUserAgentPreset.presets) { preset in
+                    Button(preset.title) {
+                        guard SettingsPageBinding.setProviderValue(settings, providerID: provider.id, keyPath: \.customUserAgent, to: preset.value) else { return }
+                        tester.clearResult(for: provider.id)
+                        commit()
+                    }
+                }
+            } label: {
+                Label("常用预设", systemImage: "text.badge.checkmark")
+            }
+            .buttonStyle(SnapAISecondaryButtonStyle(compact: true))
+        } content: {
+            providerUserAgentSection(provider)
+        }
+    }
+
     private func providerUserAgentSection(_ provider: AIProvider) -> some View {
         let validationIssue = AIProvider.customUserAgentValidationIssue(provider.customUserAgent)
         return VStack(alignment: .leading, spacing: 7) {
@@ -1391,22 +1412,11 @@ struct ProviderSettingsSection: View {
                     .font(SnapAIUI.Typography.metaText.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
-                Menu {
-                    ForEach(ProviderUserAgentPreset.presets) { preset in
-                        Button(preset.title) {
-                            guard SettingsPageBinding.setProviderValue(settings,
-                                                                        providerID: provider.id,
-                                                                        keyPath: \.customUserAgent,
-                                                                        to: preset.value) else { return }
-                            tester.clearResult(for: provider.id)
-                            commit()
-                        }
-                    }
-                } label: {
-                    Label("常用预设", systemImage: "text.badge.checkmark")
+                if provider.effectiveCustomUserAgent != nil {
+                    Text("已覆盖")
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(Color.accentColor)
                 }
-                .buttonStyle(SnapAISecondaryButtonStyle(compact: true))
-                .fixedSize()
             }
 
             HStack(spacing: 6) {

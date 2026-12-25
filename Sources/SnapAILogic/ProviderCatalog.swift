@@ -477,6 +477,11 @@ package struct ProviderUserAgentPreset: Identifiable, Equatable {
         ProviderUserAgentPreset(title: "OpenAI Node SDK", value: "OpenAI/JS 4.104.0"),
         ProviderUserAgentPreset(title: "OpenAI Python SDK", value: "OpenAI/Python 1.82.0"),
         ProviderUserAgentPreset(title: "Anthropic SDK", value: "Anthropic/JS 0.52.0"),
+        ProviderUserAgentPreset(title: "Claude Code", value: "claude-code"),
+        ProviderUserAgentPreset(title: "Codex 桌面端", value: "codex-desktop"),
+        ProviderUserAgentPreset(title: "Codex CLI", value: "codex-cli"),
+        ProviderUserAgentPreset(title: "ChatGPT", value: "ChatGPT"),
+        ProviderUserAgentPreset(title: "Antigravity", value: "Antigravity"),
         ProviderUserAgentPreset(title: "curl", value: "curl/8.7.1")
     ]
 }

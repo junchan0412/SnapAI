@@ -2,11 +2,15 @@
 
 SnapAI 是一款原生 macOS 菜单栏 AI 助手。选中文字就能翻译、润色、总结或解释代码，也可以在工作台写问题、附加图片，或接着上次的对话继续。
 
-[下载 SnapAI 4.0.0（Apple Silicon）](https://github.com/junchan0412/SnapAI/releases/download/v4.0.0/SnapAI-v4.0.0.zip) · [发布说明](docs/releases/RELEASE_NOTES_4.0.0.md) · [文档索引](docs/README.md)
+[下载 SnapAI 4.1.0（Apple Silicon）](https://github.com/junchan0412/SnapAI/releases/download/v4.1.0/SnapAI-v4.1.0.zip) · [发布说明](docs/releases/RELEASE_NOTES_4.1.0.md) · [文档索引](docs/README.md)
 
 ![工作台的提问区、常用动作和最近记录](docs/screenshots/snapai-workspace-light.png)
 
-## 当前版本 4.0.0
+## 当前版本 4.1.0
+
+- AI 服务商详情页将 User-Agent 放在常用连接设置处，提供 Claude Code、Codex 桌面端、Codex CLI、ChatGPT 和 Antigravity 等预设。
+- 模型选择菜单和模型目录优先显示已启用模型，未启用模型仍保留在目录中并明确标记。
+- 应用图标新增珍珠与轨道两款浅色白底主题，沿用 SnapAI 的双气泡与星形标识。
 
 - 在「扩展与同步」查看、安装和升级 JSON 动作模板。模型调用、自动化与历史保存分别授权。打开内置示例可复制模板并检查提示词。
 - 通过云盘目录同步动作与任务流、上下文或路由偏好。首次配对需要单独传递密钥，冲突按配置组确认。详见[配对与恢复说明](docs/releases/RELEASE_NOTES_4.0.0.md)。

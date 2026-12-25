@@ -1799,7 +1799,7 @@ func testProviderIconsAndSidebarMigration() {
 }
 
 func testAppIconPreferencesRoundTripThroughSettingsAndCloudPayload() {
-    expect(AppIconStyle.allCases.count == 4, "ships four curated app icon themes")
+    expect(AppIconStyle.allCases.count == 6, "ships six curated app icon themes")
     expect(AppIconAppearance.system.resourceName(for: .aurora, systemIsDark: false) == "AppIcon-Aurora-Light",
            "system appearance resolves light aurora icon")
     expect(AppIconAppearance.system.resourceName(for: .aurora, systemIsDark: true) == "AppIcon-Aurora-Dark",

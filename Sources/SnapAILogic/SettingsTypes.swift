@@ -61,6 +61,8 @@ public enum AppIconStyle: String, Codable, CaseIterable, Identifiable {
     case obsidian
     case emerald
     case sunset
+    case pearl
+    case orbit
 
     public var id: String { rawValue }
 
@@ -70,6 +72,8 @@ public enum AppIconStyle: String, Codable, CaseIterable, Identifiable {
         case .obsidian: return "曜石"
         case .emerald: return "翡翠"
         case .sunset: return "落日"
+        case .pearl: return "珍珠"
+        case .orbit: return "轨道"
         }
     }
 
@@ -79,6 +83,8 @@ public enum AppIconStyle: String, Codable, CaseIterable, Identifiable {
         case .obsidian: return "石墨与香槟金"
         case .emerald: return "松绿与青柠"
         case .sunset: return "珊瑚与琥珀"
+        case .pearl: return "白底与石墨"
+        case .orbit: return "白底与天青"
         }
     }
 
@@ -88,6 +94,8 @@ public enum AppIconStyle: String, Codable, CaseIterable, Identifiable {
         case .obsidian: return "AppIcon-Obsidian"
         case .emerald: return "AppIcon-Emerald"
         case .sunset: return "AppIcon-Sunset"
+        case .pearl: return "AppIcon-Pearl"
+        case .orbit: return "AppIcon-Orbit"
         }
     }
 
@@ -97,6 +105,8 @@ public enum AppIconStyle: String, Codable, CaseIterable, Identifiable {
         case .obsidian: return "icon theme style obsidian graphite brass 图标 主题 石墨 香槟金"
         case .emerald: return "icon theme style emerald pine green lime 图标 主题 松绿 青柠"
         case .sunset: return "icon theme style sunset amber coral 图标 主题 琥珀 珊瑚"
+        case .pearl: return "icon theme style pearl white light graphite chat 图标 主题 白底 石墨 浅色"
+        case .orbit: return "icon theme style orbit white light sky blue 图标 主题 白底 天青 浅色"
         }
     }
 

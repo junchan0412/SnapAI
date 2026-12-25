@@ -14,6 +14,11 @@ private let palettes = [
     Palette(name: "Sunset", top: 0xE5553C, bottom: 0x8B2038, night: 0x421725, accent: 0xFFDC88)
 ]
 
+private let lightPalettes = [
+    Palette(name: "Pearl", top: 0xFFFFFF, bottom: 0xF2F4F7, night: 0x1B1F24, accent: 0x20252B),
+    Palette(name: "Orbit", top: 0xFFFFFF, bottom: 0xF3F8FC, night: 0x0E2738, accent: 0x35A7D6)
+]
+
 private enum IconGenerationError: LocalizedError {
     case usage
     case unsupportedOption
@@ -176,6 +181,15 @@ private func generateIcons(in directory: URL) throws {
                           destination: directory.appendingPathComponent("AppIcon\(appearance).icns"))
         }
     }
+    for theme in lightPalettes {
+        for dark in [false, true] {
+            let appearance = dark ? "Dark" : "Light"
+            let name = "AppIcon-\(theme.name)-\(appearance)"
+            // These themes deliberately stay white in both appearance modes.
+            try renderIcon(theme: theme, dark: false, pixels: 1024,
+                           destination: directory.appendingPathComponent("\(name).png"))
+        }
+    }
 }
 
 do {
@@ -192,7 +206,7 @@ do {
         throw IconGenerationError.outputDirectoryMissing
     }
     try generateIcons(in: URL(fileURLWithPath: arguments[0], isDirectory: true))
-    print("Generated four icon themes in \(arguments[0])")
+    print("Generated six icon themes in \(arguments[0])")
 } catch {
     let message = "error: \(error.localizedDescription)\n"
     FileHandle.standardError.write(Data(message.utf8))
