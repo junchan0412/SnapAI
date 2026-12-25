@@ -140,6 +140,8 @@ struct SettingsView: View {
         switch navigation.selectedSection.sidebarSection {
         case .context:
             ScrollView { ContextProfileSettingsSection(settings: settings, ui: ui, commit: commit, applyCommit: applyCommit, history: { navigation.select(.history) }).padding(SnapAIUI.edgePadding) }
+        case .workflow:
+            WorkflowView(settings: settings, run: navigation.workflowRun, commit: commit)
         case .workspace:
             WorkspaceView(settings: settings, navigation: navigation, input: workspaceInput,
                           resume: onResumeConversation)

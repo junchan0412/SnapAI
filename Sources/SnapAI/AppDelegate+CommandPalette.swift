@@ -19,6 +19,11 @@ extension AppDelegate {
             systemImage: SettingsSection.workspace.icon, keywords: "workspace home 工作台 首页",
             shortcutText: "⌘1", perform: { [weak self] in self?.showSettings(section: .workspace) }
         ))
+        items.append(CommandPaletteItem(
+            id: "settings-workflow", title: "打开任务流", subtitle: "串联动作，逐步检查和传递结果",
+            systemImage: SettingsSection.workflow.icon, keywords: "workflow 任务流",
+            perform: { [weak self] in self?.showSettings(section: .workflow) }
+        ))
         if let descriptor = WriteBackCommandFactory.undoDescriptor(
             for: lastWriteBackRecord?.writeBackCommandInput
         ) {

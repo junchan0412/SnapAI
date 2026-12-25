@@ -85,6 +85,12 @@ final class AppPreviewDelegate: NSObject, NSApplicationDelegate {
         settings.onboardingDone = true
         settings.history = Self.historyEntries
         settings.actionUsageCounts = ["提问": 42, "翻译": 26, "润色": 18, "总结": 12]
+        if surface == "workflow" {
+            let steps = [AIAction.summarizeName, AIAction.translateName, AIAction.polishName].compactMap { name in
+                settings.actions.first { $0.name == name }.map { ActionWorkflow.Step(actionID: $0.id, review: true) }
+            }
+            settings.workflows = [ActionWorkflow(name: "整理双语简报", steps: steps)]
+        }
         if surface == "context" {
             let project = ContextProfile(name: "产品文档", content: "面向首次接触 SnapAI 的用户，保留快捷键和菜单名称。先说明操作，再说明结果。")
             settings.contextProfiles = [project, ContextProfile(name: "翻译术语", content: "Workspace 译作工作台，保留 Markdown 格式。")]
@@ -115,6 +121,7 @@ final class AppPreviewDelegate: NSObject, NSApplicationDelegate {
         case "commands": showCommands()
         case "welcome": windows?.showOnboarding()
         case "context": windows?.showSettings(section: .context)
+        case "workflow": windows?.showSettings(section: .workflow)
         case "actions": windows?.showSettings(section: .actions)
         case "provider": windows?.showSettings(section: .provider)
         case "model", "settings", "empty-settings": windows?.showSettings(section: .model)

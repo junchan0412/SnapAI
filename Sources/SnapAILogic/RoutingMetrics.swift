@@ -5,6 +5,7 @@ package struct RoutePerformanceRecord: Codable, Equatable {
     package var modelName: String
     package var successCount: Int = 0
     package var failureCount: Int = 0
+    package var consecutiveFailures: Int?
     package var firstTokenTotalMilliseconds: Int = 0
     package var firstTokenSampleCount: Int = 0
     package var elapsedTotalMilliseconds: Int = 0
@@ -30,6 +31,7 @@ package struct RoutePerformanceRecord: Codable, Equatable {
 
     package mutating func recordSuccess(elapsedMilliseconds: Int,
                                 firstTokenMilliseconds: Int?) {
+        consecutiveFailures = 0
         successCount = min(successCount + 1, 100_000)
         recordElapsed(milliseconds: elapsedMilliseconds)
         recordFirstToken(milliseconds: firstTokenMilliseconds)
@@ -39,6 +41,7 @@ package struct RoutePerformanceRecord: Codable, Equatable {
     package mutating func recordFailure(elapsedMilliseconds: Int,
                                 firstTokenMilliseconds: Int?,
                                 reason: String?) {
+        consecutiveFailures = min(100, max(0, consecutiveFailures ?? 0)) + 1
         failureCount = min(failureCount + 1, 100_000)
         recordElapsed(milliseconds: elapsedMilliseconds)
         recordFirstToken(milliseconds: firstTokenMilliseconds)

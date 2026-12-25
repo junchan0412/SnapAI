@@ -181,7 +181,28 @@ package enum AIRequestRouter {
             }
         }
 
-        return routes
+        if settings.localRoutesOnly {
+            routes.removeAll { !$0.isLocalEndpoint }
+        }
+        guard settings.autoRouteEnabled && settings.adaptiveRoutes else { return routes }
+        let estimate = AIRequestPayloadDiagnostic.estimatedTextTokens(forCharacterCount: textLength)
+        routes.removeAll { route in
+            !requestReadyProviders.contains { $0.id == route.providerID } ||
+            (hasImage && !route.capability.supportsVision) ||
+            AIRequestPayloadDiagnostic.contextFitStatus(estimatedTextTokens: estimate,
+                                                        contextTokens: route.capability.contextTokens) == "over-limit"
+        }
+        // Preserve the order within each tier, including any explicit model preference.
+        var healthy: [AIRequestRoute] = [], degraded: [AIRequestRoute] = []
+        let cutoff = Date().addingTimeInterval(-600)
+        for var route in routes {
+            if let record = routingMetrics.record(for: route), record.lastUpdated > cutoff,
+               record.consecutiveFailures ?? 0 >= 2 {
+                route.reason = "连续失败，暂时排在后面 · " + route.reason
+                degraded.append(route)
+            } else { healthy.append(route) }
+        }
+        return healthy + degraded
     }
 
     package static func routingTextLength(sourceText: String,
@@ -325,6 +346,7 @@ package enum AIRequestRouter {
         guard let provider = settings.providers.first(where: { $0.id == route.providerID && $0.isEnabled }) else {
             return nil
         }
+        guard !settings.localRoutesOnly || provider.isLocalEndpoint else { return nil }
         guard provider.enabledModelNames.contains(route.modelName) else {
             return nil
         }

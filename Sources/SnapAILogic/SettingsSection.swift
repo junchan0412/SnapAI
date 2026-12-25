@@ -3,6 +3,7 @@ import CoreGraphics
 
 public enum SettingsSection: String, CaseIterable, Identifiable, Hashable {
     case workspace
+    case workflow
     case context
     case model
     case provider
@@ -15,7 +16,7 @@ public enum SettingsSection: String, CaseIterable, Identifiable, Hashable {
 
     /// 主侧栏展示的导航项（服务商管理为独立工作台，与模型/路由解耦）。
     public static let sidebarSections: [SettingsSection] = [
-        .workspace, .context, .history, .model, .provider, .actions, .general, .permission
+        .workspace, .context, .history, .model, .provider, .actions, .workflow, .general, .permission
     ]
 
     /// 对应到主侧栏的规范分区。
@@ -35,6 +36,7 @@ public enum SettingsSection: String, CaseIterable, Identifiable, Hashable {
     public var titleKey: String {
         switch self {
         case .context: return "Context Center"
+        case .workflow: return "Workflows"
         case .workspace: return "Workspace"
         case .model: return "AI Model"
         case .provider: return "AI Providers"
@@ -48,6 +50,7 @@ public enum SettingsSection: String, CaseIterable, Identifiable, Hashable {
     public var title: String {
         switch self {
         case .context: return "上下文中心"
+        case .workflow: return "任务流"
         case .workspace: return "工作台"
         case .model: return "模型与路由"
         case .provider: return "AI 服务商"
@@ -61,6 +64,7 @@ public enum SettingsSection: String, CaseIterable, Identifiable, Hashable {
     public var icon: String {
         switch self {
         case .context: return "text.book.closed"
+        case .workflow: return "arrow.triangle.branch"
         case .workspace: return "square.grid.2x2"
         case .model: return "cpu"
         case .provider: return "network"
@@ -74,6 +78,7 @@ public enum SettingsSection: String, CaseIterable, Identifiable, Hashable {
     public var subtitle: String {
         switch self {
         case .context: return "管理项目背景与术语，检查新提问将携带的系统提示"
+        case .workflow: return "串联动作，逐步检查和传递结果"
         case .workspace:
             return "提问、处理文本与图片，或继续之前的工作"
         case .model:
@@ -94,6 +99,7 @@ public enum SettingsSection: String, CaseIterable, Identifiable, Hashable {
     public var tabWidth: CGFloat {
         switch self {
         case .context: return 96
+        case .workflow: return 96
         case .workspace: return 88
         case .model: return 96
         case .provider: return 96

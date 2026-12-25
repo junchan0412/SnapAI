@@ -159,6 +159,9 @@ struct ConfigMigrationSettingsSection: View {
         settings.askHotKey = imported.askHotKey
         settings.translateHotKey = imported.translateHotKey
         settings.quickPanelHotKey = imported.quickPanelHotKey
+        settings.workflows = imported.workflows
+        settings.adaptiveRoutes = imported.adaptiveRoutes
+        settings.localRoutesOnly = settings.localRoutesOnly || imported.localRoutesOnly
         settings.favoriteActionIDs = imported.favoriteActionIDs.intersection(settings.actions.map(\.id))
         settings.recentActionIDs = []
         settings.askPrompt = imported.askPrompt

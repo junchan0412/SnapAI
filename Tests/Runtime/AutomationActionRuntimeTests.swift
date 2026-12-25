@@ -292,5 +292,27 @@ func runAutomationActionRuntimeTests() async -> [String] {
               nsError.domain == SnapAIIntentError.errorDomain && nsError.userInfo["code"] as? String == "timed_out",
               "JSON and thrown NSError expose the same stable error code")
     } catch { failures.append("Shortcuts: error JSON cannot be decoded") }
+    let run = WorkflowRun()
+    let flow = ActionWorkflow(name: "fixture", steps: [.init(actionID: "a", review: true), .init(actionID: "b")])
+    func settle() async {
+        for _ in 0..<100 where run.phase == .running { try? await Task.sleep(for: .milliseconds(5)) }
+    }
+    run.input = "source"
+    run.start(flow) { id, input in id + input }
+    await settle()
+    check(run.phase == .review && run.value == "asource" && run.outputs.count == 1, "pauses at confirmation")
+    run.value = "edited"
+    run.advance { _, _ in throw SnapAIIntentError.timedOut }
+    await settle()
+    check(run.phase == .failed(SnapAIIntentError.timedOut.message) && run.index == 1, "failure keeps the checkpoint")
+    run.advance { _, _ in try? await Task.sleep(for: .seconds(1)); return "late" }
+    await Task.yield()
+    run.stop()
+    check(run.phase == .stopped && run.value == "edited", "cancel retains reviewed text")
+    run.advance { id, input in id + input }
+    await settle()
+    check(run.phase == .done && run.outputs == ["asource", "bedited"], "retry resumes without repeating successful steps")
+    run.reset()
+    check(run.phase == .idle && run.outputs.isEmpty, "reset clears intermediate outputs")
     return failures
 }

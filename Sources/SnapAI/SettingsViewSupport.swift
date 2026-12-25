@@ -125,6 +125,7 @@ final class SettingsNavigationModel: ObservableObject {
     @Published private(set) var selectedSection: SettingsSection = .workspace
     @Published var generalGroup: GeneralSettingsGroup = .appearance
     @Published var selectedProviderID: String?
+    let workflowRun = WorkflowRun()
     private(set) var history: HistoryWindowModel?
     private let settings: AppSettings
 

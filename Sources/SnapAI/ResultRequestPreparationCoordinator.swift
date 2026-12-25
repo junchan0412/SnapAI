@@ -60,7 +60,8 @@ final class ResultRequestPreparationCoordinator {
                                           routes: routes)
         guard !routes.isEmpty else {
             return .unavailable(
-                message: "没有可用的 AI 供应商或模型,请在设置中启用至少一个模型。",
+                message: settings.localRoutesOnly ? "没有符合要求的本机模型。请启用本机模型并检查路由设置。"
+                    : (settings.adaptiveRoutes && settings.autoRouteEnabled ? "没有符合图片或长度要求的可用模型，请检查路由设置。" : "没有可用的 AI 供应商或模型,请在设置中启用至少一个模型。"),
                 diagnostics: diagnostics,
                 submissionPrivacy: submissionPrivacy
             )

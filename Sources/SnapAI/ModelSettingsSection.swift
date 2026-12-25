@@ -124,6 +124,24 @@ struct ModelSettingsSection: View {
             SnapAIFormDivider()
 
             SnapAISettingRow(
+                title: "仅允许本机推理",
+                subtitle: "过滤云端首选与备用模型。没有本机候选时停止请求，不影响手动连接测试。",
+                icon: "desktopcomputer", iconTint: .indigo
+            ) {
+                Toggle("仅允许本机推理", isOn: $settings.localRoutesOnly).labelsHidden().toggleStyle(.switch)
+                    .onChange(of: settings.localRoutesOnly) { commit() }
+            }
+            SnapAIFormDivider()
+            SnapAISettingRow(
+                title: "按能力与近期故障调整路由",
+                subtitle: "自动路由时排除不支持图片或超出上下文的候选，连续失败两次的模型在十分钟内降级。",
+                icon: "waveform.path.ecg", iconTint: .orange
+            ) {
+                Toggle("按能力与近期故障调整路由", isOn: $settings.adaptiveRoutes).labelsHidden().toggleStyle(.switch)
+                    .disabled(!settings.autoRouteEnabled).onChange(of: settings.adaptiveRoutes) { commit() }
+            }
+            SnapAIFormDivider()
+            SnapAISettingRow(
                 title: "请求失败时自动尝试备用模型",
                 subtitle: "遇到可重试的错误时，按路由顺序尝试其他可用模型。",
                 icon: "arrow.triangle.2.circlepath",

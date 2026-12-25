@@ -2855,3 +2855,36 @@ func testPromptPrivacyFallbackEvalCorpusSkipsUnsafeCloudFallbacks() {
     expect(AIRequestRouter.providerReadiness(remoteHTTPCloud) == .remoteHTTP,
            "fallback eval corpus classifies remote HTTP cloud provider")
 }
+
+func testWorkflowAndRouting() {
+    let settings = AppSettings()
+    let action = settings.actions[0]
+    let workflow = ActionWorkflow(name: "示例", steps: [.init(actionID: action.id, review: true)])
+    settings.workflows = [workflow, workflow]
+    settings.adaptiveRoutes = true
+    settings.autoRouteEnabled = true
+    let cloud = AIProvider(name: "Cloud", apiProtocol: .openAI, baseURL: "https://routing.test/v1",
+                           apiKey: "fixture", models: [AIModelEntry(name: "gpt-4o")])
+    let local = AIProvider(name: "Local", apiProtocol: .openAI, baseURL: "http://localhost:11434/v1",
+                           apiKey: "", models: [AIModelEntry(name: "qwen3:14b")])
+    settings.providers = [cloud, local]
+    settings.activeProviderID = cloud.id
+    settings.activeModel = "gpt-4o"
+    var metrics = RoutingMetricsTable.empty
+    func candidates() -> [AIRequestRoute] {
+        AIRequestRouter.candidates(settings: settings, action: action, sourceText: "文本", hasImage: false, routingMetrics: metrics)
+    }
+    guard let first = candidates().first else { expect(false, "fixture has available routes"); return }
+    expect(first.providerID == cloud.id, "healthy active route remains preferred")
+    for _ in 0..<2 { metrics.recordFailure(route: first, elapsedMilliseconds: 1, firstTokenMilliseconds: nil, reason: "offline") }
+    expect(candidates().first?.providerID == local.id, "unhealthy route moved behind healthy candidate")
+    metrics.recordSuccess(route: first, elapsedMilliseconds: 1, firstTokenMilliseconds: 1)
+    expect(candidates().first?.providerID == cloud.id, "success ends cooldown")
+    settings.localRoutesOnly = true
+    expect(candidates().map(\.providerID) == [local.id] && AIRequestRouter.scopedSettings(from: settings, route: first) == nil,
+           "local-only policy blocks stale cloud routes too")
+    settings.providers = [cloud]
+    expect(candidates().isEmpty, "no cloud fallback without local route")
+    let decoded = try? JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(settings))
+    expect(decoded?.workflows == [workflow] && decoded?.localRoutesOnly == true, "deduplicate and retain review nodes")
+}

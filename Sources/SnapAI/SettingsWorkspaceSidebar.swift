@@ -37,6 +37,7 @@ struct SettingsWorkspaceSidebar: View {
                     sidebarRow(.model)
                     sidebarRow(.provider)
                     sidebarRow(.actions)
+                    sidebarRow(.workflow)
                 }
                 Section("系统") {
                     sidebarRow(.general)
