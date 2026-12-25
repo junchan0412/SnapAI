@@ -106,5 +106,53 @@ func runConversationRuntimeTests() async -> [String] {
         check(settings.clearHistory(), "clear all history succeeds")
         check((try settings.persistenceConversationStore.list(limit: 50).get()).isEmpty, "clear history also removes sessions")
     } catch { failures.append("Conversation runtime: \(error)") }
+    do {
+        let pack = try ExtensionPack.parse(Data(ExtensionPack.example.utf8))
+        try settings.install(pack, grants: [.model])
+        let command = settings.extensions[0].actions[0]
+        StreamFixtureProtocol.store.reset([(200, response("private result"))])
+        vm.start(text: "test", action: command)
+        await wait { !vm.isGenerating }
+        check(vm.completeText == "private result" && settings.history.isEmpty, "extension without history grant")
+        settings.extensions[0].enabled = false
+        vm.followUp = "preserve draft"
+        vm.sendFollowUp()
+        vm.retry()
+        check(vm.completeText == "private result" && vm.followUp == "preserve draft" && StreamFixtureProtocol.store.requests().count == 1,
+              "disabled extension preserves the answer and draft without making a new request")
+        let folder = root.appendingPathComponent("cloud", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let key = EncryptedSync.generateKey()
+        let sync = SyncSession()
+        sync.folder = folder
+        sync.key = key
+        sync.scopes = [.contexts]
+        var reloads = 0
+        settings.systemPrompt = "first"
+        sync.sync(settings) { reloads += 1 }
+        await wait { !sync.busy }
+        let original = try EncryptedSync.read(folder, key: key)
+        let peer = AppSettings()
+        peer.systemPrompt = "second"
+        let data = try EncryptedSync.capture(.contexts, settings: peer)
+        try EncryptedSync.publish(data, scope: .contexts, folder: folder, key: key, replacing: original)
+        sync.sync(settings) { reloads += 1 }
+        await wait { !sync.busy }
+        check(settings.systemPrompt == "second" && reloads == 1, "remote-only change saved and applied")
+        let latest = try EncryptedSync.read(folder, key: key)
+        peer.systemPrompt = "third"
+        settings.systemPrompt = "local"
+        let remote = try EncryptedSync.publish(EncryptedSync.capture(.contexts, settings: peer), scope: .contexts, folder: folder, key: key, replacing: latest)
+        sync.sync(settings) { reloads += 1 }
+        await wait { !sync.busy }
+        check(sync.conflicts[.contexts]?.first?.id == remote.id && settings.systemPrompt == "local", "conflict waits for a choice")
+        settings.systemPrompt = "edited after preview"
+        sync.sync(settings, choice: (.contexts, remote)) { reloads += 1 }
+        await wait { !sync.busy }
+        check(settings.systemPrompt == "edited after preview" && reloads == 1, "stale choice cannot overwrite newer edits")
+        sync.sync(settings, choice: (.contexts, remote)) { reloads += 1 }
+        await wait { !sync.busy }
+        check(settings.systemPrompt == "third" && sync.conflicts.isEmpty && reloads == 2, "confirmed cloud choice applies")
+    } catch { failures.append("Extension and sync runtime: " + error.localizedDescription) }
     return failures
 }

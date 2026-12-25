@@ -55,6 +55,20 @@ func runAutomationActionRuntimeTests() async -> [String] {
         } catch { return AutomationActionResult(error: error) }
     }
 
+    do {
+        let pack = try ExtensionPack.parse(Data(ExtensionPack.example.utf8))
+        try settings.install(pack, grants: [.model])
+        let manual = settings.extensions[0].actions[0]
+        let denied = await execute(executingAction: manual)
+        check(denied.error?.code == "action_unavailable", "manual-only extension is denied by Shortcuts")
+        settings.extensions[0].granted.insert(.automation)
+        let overridden = try manual.applyingAutomationOptions(.init(providerQuery: provider.id, modelQuery: settings.activeModel), settings: settings)
+        check(settings.permits(overridden, automation: true), "authorized step can select an enabled model")
+        StreamFixtureProtocol.store.reset([(200, content("extension result"))])
+        let granted = await execute(executingAction: overridden)
+        check(granted.text == "extension result" && settings.history.isEmpty, "automation grant does not grant history")
+        settings.extensions.removeAll()
+    } catch { failures.append("Extension automation fixture: " + error.localizedDescription) }
     for invalid in [0.0, -1, 601, .nan, .infinity] {
         let rejected = await execute(timeout: invalid)
         check(rejected.error?.code == "invalid_timeout", "invalid timeouts fail before starting a request")
@@ -300,7 +314,7 @@ func runAutomationActionRuntimeTests() async -> [String] {
         for _ in 0..<100 where run.phase == .running { try? await Task.sleep(for: .milliseconds(5)) }
     }
     run.input = "source"
-    run.start(flow) { id, input in id + input }
+    run.start(flow) { step, input in step.actionID + input }
     await settle()
     check(run.phase == .review && run.value == "asource" && run.outputs.count == 1, "pauses at confirmation")
     run.value = "edited"
@@ -311,10 +325,11 @@ func runAutomationActionRuntimeTests() async -> [String] {
     await Task.yield()
     run.stop()
     check(run.phase == .stopped && run.value == "edited", "cancel retains reviewed text")
-    run.advance { id, input in id + input }
+    run.advance { step, input in step.actionID + input }
     await settle()
     check(run.phase == .done && run.outputs == ["asource", "bedited"], "retry resumes without repeating successful steps")
+    check(run.details.map { $0.input } == ["source", "edited"] && run.details.allSatisfy { $0.milliseconds >= 0 }, "keeps input and elapsed time for each completed step")
     run.reset()
-    check(run.phase == .idle && run.outputs.isEmpty, "reset clears intermediate outputs")
+    check(run.phase == .idle && run.outputs.isEmpty && run.details.isEmpty, "reset clears intermediate outputs")
     return failures
 }

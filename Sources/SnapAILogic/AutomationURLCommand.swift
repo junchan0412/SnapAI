@@ -109,6 +109,7 @@ package enum AutomationSettingsSectionSelection {
         switch key {
         case "workflow", "任务流": return .workflow
         case "activity", "请求记录": return .activity
+        case "extensions", "扩展与同步": return .extensions
         case "workspace", "home", "工作台", "首页":
             return .workspace
         case "ai", "model", "models", "routing", "route", "autoroute", "fallback", "llm", "api", "apikey", "keychain", "ai模型", "模型", "路由":

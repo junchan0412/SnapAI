@@ -36,7 +36,7 @@ enum SnapAIIntentError: LocalizedError, CustomNSError {
     var message: String {
         switch self {
         case .emptyInput(let message), .appUnavailable(let message): return message
-        case .actionUnavailable: return "请在「动作与快捷键」中启用该动作。名称重复时请指定动作 ID。"
+        case .actionUnavailable: return "请启用动作，并检查扩展的自动化权限。名称重复时请指定动作 ID。"
         case .invalidTimeout: return "等待秒数应为 1 至 600 的整数，例如 120。"
         case .modelUnavailable: return "请检查供应商和模型名称，确保两者已启用。同名模型请指定供应商或其 ID。"
         case .privacyCancelled: return "已取消发送前的隐私确认，未向 AI 发送内容。"
@@ -133,11 +133,13 @@ final class AutomationActionExecution {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw SnapAIIntentError.emptyInput("请传入有效文本。")
         }
+        guard viewModel.settings.permits(action, automation: true) else { throw SnapAIIntentError.actionUnavailable }
         guard let prepared = prepareSubmission(text, action) else {
             try Task.checkCancellation()
             throw SnapAIIntentError.privacyCancelled
         }
         try Task.checkCancellation()
+        guard viewModel.settings.permits(action, automation: true) else { throw SnapAIIntentError.actionUnavailable }
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 completion = continuation

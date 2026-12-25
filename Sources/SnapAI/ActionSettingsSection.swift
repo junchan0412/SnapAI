@@ -190,7 +190,7 @@ struct ActionSettingsSection: View {
                     HStack(spacing: 8) {
                         Text("选区与快捷动作")
                             .font(SnapAIUI.Typography.sectionTitle)
-                        SnapAIStatusPill(title: "已启用 \(settings.enabledActions.count)/\(settings.actions.count)",
+                        SnapAIStatusPill(title: "已启用 \(settings.actions.filter { $0.isEnabled }.count)/\(settings.actions.count)",
                                          systemImage: "checkmark.circle",
                                          tint: .secondary)
                     }

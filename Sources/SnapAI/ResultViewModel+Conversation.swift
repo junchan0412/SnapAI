@@ -44,7 +44,7 @@ extension ResultViewModel {
 
     @discardableResult
     func persistConversation() -> Bool {
-        guard var conversationSession else { return false }
+        guard var conversationSession, settings.permits(conversationSession.action) else { return false }
         conversationSession.updatedAt = Date()
         self.conversationSession = conversationSession
         let result = settings.persistenceConversationStore.save(conversationSession,

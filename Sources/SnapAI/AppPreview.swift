@@ -85,6 +85,9 @@ final class AppPreviewDelegate: NSObject, NSApplicationDelegate {
         settings.onboardingDone = true
         settings.history = Self.historyEntries
         settings.actionUsageCounts = ["提问": 42, "翻译": 26, "润色": 18, "总结": 12]
+        if surface == "extensions", let pack = try? ExtensionPack.parse(Data(ExtensionPack.example.utf8)) {
+            try? settings.install(pack, grants: [.model, .automation])
+        }
         if surface == "activity" {
             for n in 1...5 {
                 let entry = RequestJournal.Entry(retry: n == 4, start: Date().addingTimeInterval(-Double(n)))
@@ -138,6 +141,8 @@ final class AppPreviewDelegate: NSObject, NSApplicationDelegate {
         case "context": windows?.showSettings(section: .context)
         case "workflow": windows?.showSettings(section: .workflow)
         case "activity": windows?.showSettings(section: .activity)
+        case "extensions": windows?.showSettings(section: .extensions)
+        case "sync": windows?.previewEncryptedSync()
         case "actions": windows?.showSettings(section: .actions)
         case "provider": windows?.showSettings(section: .provider)
         case "model", "settings", "empty-settings": windows?.showSettings(section: .model)

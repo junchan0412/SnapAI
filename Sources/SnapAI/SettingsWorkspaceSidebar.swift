@@ -41,6 +41,7 @@ struct SettingsWorkspaceSidebar: View {
                 }
                 Section("系统") {
                     sidebarRow(.general)
+                    sidebarRow(.extensions)
                     sidebarRow(.activity)
                     sidebarRow(.permission)
                 }

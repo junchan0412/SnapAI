@@ -53,6 +53,9 @@ struct SettingsView: View {
             .background(SnapAIVisualEffect(material: .underWindowBackground).allowsHitTesting(false).ignoresSafeArea())
         }
         .navigationSplitViewStyle(.balanced)
+        .onChange(of: settings.iCloudSyncEnabled) {
+            if settings.iCloudSyncEnabled { navigation.syncSession.automatic = false }
+        }
         .frame(minWidth: 920, idealWidth: 1040, minHeight: 620, idealHeight: 700)
         .onDisappear {
             flushDeferredSave()
@@ -144,6 +147,8 @@ struct SettingsView: View {
             WorkflowView(settings: settings, run: navigation.workflowRun, commit: commit)
         case .activity:
             ActivityView(journal: settings.requestJournal)
+        case .extensions:
+            ExtensionCenter(settings: settings, commit: commit, session: navigation.syncSession, sync: $navigation.showEncryptedSync)
         case .workspace:
             WorkspaceView(settings: settings, navigation: navigation, input: workspaceInput,
                           resume: onResumeConversation)

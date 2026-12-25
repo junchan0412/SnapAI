@@ -39,7 +39,8 @@ extension AppDelegate {
                        autoReplaceEnabled: Bool = false,
                        captureMethod: TextCaptureMethod? = nil,
                        sourceContext: SelectionSourceContext? = nil,
-                       fromWorkspace: Bool = false) -> Bool {
+                       fromWorkspace: Bool = false,
+                       automation: Bool = false) -> Bool {
         submissionPipeline.runQuickInput(text: text,
                                          action: action,
                                          originalText: originalText,
@@ -50,7 +51,8 @@ extension AppDelegate {
                                          autoReplaceEnabled: autoReplaceEnabled,
                                          captureMethod: captureMethod,
                                          sourceContext: sourceContext,
-                                         fromWorkspace: fromWorkspace)
+                                         fromWorkspace: fromWorkspace,
+                                         automation: automation)
     }
 
     func prepareTextForSubmission(_ text: String,

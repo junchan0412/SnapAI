@@ -1,10 +1,23 @@
 import Foundation
 
 package struct ActionWorkflow: Codable, Identifiable, Equatable {
+    package struct Model: Codable, Hashable {
+        package let providerID: String
+        package let name: String
+        package init(providerID: String, name: String) {
+            self.providerID = providerID
+            self.name = name
+        }
+        package func available(in settings: AppSettings) -> Bool {
+            settings.switchableEntries.contains { $0.provider.id == providerID && $0.model == name }
+        }
+    }
+
     package struct Step: Codable, Identifiable, Equatable {
         package let id: UUID
         package var actionID: String
         package var review: Bool
+        package var model: Model?
         package init(actionID: String, review: Bool = false) {
             id = UUID()
             self.actionID = actionID

@@ -6,11 +6,16 @@ final class WorkflowRun: ObservableObject {
     enum Phase: Equatable {
         case idle, running, review, stopped, failed(String), done
     }
-    typealias Execute = @MainActor (String, String) async throws -> String
+    typealias Execute = @MainActor (ActionWorkflow.Step, String) async throws -> String
     @Published var input = ""
     @Published var value = ""
     @Published private(set) var phase = Phase.idle
     @Published private(set) var outputs: [String] = []
+    struct Detail {
+        let input: String
+        let milliseconds: Int
+    }
+    private(set) var details: [Detail] = []
     @Published var selectedID: UUID?
     private var task: Task<Void, Never>?
     private var generation = UUID()
@@ -36,9 +41,12 @@ final class WorkflowRun: ObservableObject {
                 let step = plan.steps[index]
                 do {
                     try Task.checkCancellation()
-                    let next = try await execute(step.actionID, value)
+                    let started = ProcessInfo.processInfo.systemUptime
+                    let submitted = value
+                    let next = try await execute(step, submitted)
                     guard generation == token else { return }
                     guard !next.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw SnapAIIntentError.emptyResponse }
+                    details.append(Detail(input: submitted, milliseconds: Int((ProcessInfo.processInfo.systemUptime - started) * 1000)))
                     outputs.append(next)
                     value = next
                     if step.review && index < plan.steps.count { phase = .review; return }
@@ -62,6 +70,7 @@ final class WorkflowRun: ObservableObject {
     func reset() {
         stop()
         plan = nil
+        details = []
         outputs = []
         value = ""
         phase = .idle
@@ -106,9 +115,9 @@ struct WorkflowView: View {
                     } actions: {
                         Button("创建总结与翻译示例") {
                             create([AIAction.summarizeName, AIAction.translateName].compactMap { name in
-                                settings.enabledActions.first { $0.name == name }.map { .init(actionID: $0.id, review: true) }
+                                settings.automationActions.first { $0.name == name }.map { .init(actionID: $0.id, review: true) }
                             })
-                        }.disabled(![AIAction.summarizeName, AIAction.translateName].allSatisfy { name in settings.enabledActions.contains { $0.name == name } })
+                        }.disabled(![AIAction.summarizeName, AIAction.translateName].allSatisfy { name in settings.automationActions.contains { $0.name == name } })
                     }.frame(minHeight: 320)
                 }
             }.padding(24)
@@ -143,8 +152,8 @@ struct WorkflowView: View {
                     Image(systemName: i < run.index ? "checkmark.circle.fill" : "\(i+1).circle")
                         .font(.title2).foregroundStyle(Color.accentColor)
                     Picker("第 \(i+1) 步", selection: Binding(get: { step.actionID }, set: { id in modify(flow) { $0.steps[i].actionID = id } })) {
-                        if !available(step) { Text("动作缺失或停用").tag(step.actionID) }
-                        ForEach(settings.enabledActions) { Text($0.name).tag($0.id) }
+                        if !settings.automationActions.contains(where: { $0.id == step.actionID }) { Text("动作缺失或停用").tag(step.actionID) }
+                        ForEach(settings.automationActions) { Text($0.name).tag($0.id) }
                     }.labelsHidden().accessibilityLabel("第 \(i+1) 步动作")
                     if i+1 < flow.steps.count {
                         Toggle("传递前确认", isOn: Binding(get: { step.review }, set: { flag in modify(flow) { $0.steps[i].review = flag } }))
@@ -156,18 +165,31 @@ struct WorkflowView: View {
                     Button { modify(flow) { $0.steps.remove(at: i) } } label: { Image(systemName: "minus.circle") }
                         .accessibilityLabel("移除第 \(i+1) 步")
                 }.padding(10).snapAIGlassField()
+                Picker("首选模型", selection: Binding(get: { step.model }, set: { model in
+                    modify(flow) { $0.steps[i].model = model }
+                })) {
+                    Text("跟随动作").tag(ActionWorkflow.Model?.none)
+                    if let model = step.model, !model.available(in: settings) {
+                        Text("模型不可用 · " + model.name).tag(Optional(model))
+                    }
+                    ForEach(settings.providers.filter { $0.isEnabled }) { provider in
+                        ForEach(provider.enabledModelNames, id: \.self) { name in
+                            Text(provider.name + " / " + name).tag(Optional(ActionWorkflow.Model(providerID: provider.id, name: name)))
+                        }
+                    }
+                }.accessibilityLabel("第 \(i+1) 步首选模型").padding(.leading, 38)
             }
             Menu("添加步骤") {
-                ForEach(settings.enabledActions) { action in
+                ForEach(settings.automationActions) { action in
                     Button(action.name) { modify(flow) { $0.steps.append(.init(actionID: action.id, review: true)) } }
                 }
-            }.disabled(settings.enabledActions.isEmpty || flow.steps.count >= 24).fixedSize().accessibilityLabel("添加任务流步骤")
-            if settings.enabledActions.isEmpty { Text("请先在动作与快捷键中启用动作。") }
+            }.disabled(settings.automationActions.isEmpty || flow.steps.count >= 24).fixedSize().accessibilityLabel("添加任务流步骤")
+            if settings.automationActions.isEmpty { Text("请先在动作与快捷键中启用动作。") }
         }.padding(16).snapAIGlassCard()
     }
 
     private func available(_ step: ActionWorkflow.Step) -> Bool {
-        settings.enabledActions.contains { $0.id == step.actionID }
+        settings.automationActions.contains { $0.id == step.actionID } && (step.model?.available(in: settings) ?? true)
     }
 
     private func console(_ flow: ActionWorkflow) -> some View {
@@ -205,16 +227,25 @@ struct WorkflowView: View {
             Text("每步将文本发给该动作选用的模型，沿用隐私确认与历史策略。仅在本次运行期间保留进度。")
                 .font(.caption).foregroundStyle(.secondary)
             ForEach(run.outputs.indices, id: \.self) { index in
-                DisclosureGroup("第 \(index + 1) 步原始输出") { Text(run.outputs[index]).textSelection(.enabled) }
+                let detail = run.details[index]
+                DisclosureGroup("第 \(index + 1) 步 · \(detail.milliseconds) 毫秒") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("输入").font(.headline)
+                        Text(detail.input).textSelection(.enabled)
+                        Text("原始输出").font(.headline)
+                        Text(run.outputs[index]).textSelection(.enabled)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
         }.padding(16).snapAIGlassCard()
     }
 
     private func blank(_ text: String) -> Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
-    @MainActor private func execute(_ id: String, _ input: String) async throws -> String {
+    @MainActor private func execute(_ step: ActionWorkflow.Step, _ input: String) async throws -> String {
         guard let app = NSApp.delegate as? AppDelegate else { throw SnapAIIntentError.appUnavailable("应用尚未就绪。") }
+        let id = step.actionID
         guard app.actionForAutomation(query: id)?.id == id else { throw SnapAIIntentError.actionUnavailable }
-        return try await app.runAutomationAction(actionQuery: id, text: input)
+        return try await app.runAutomationAction(actionQuery: id, text: input, model: step.model)
     }
 }

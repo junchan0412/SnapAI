@@ -38,6 +38,13 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
         }
     }
 
+    #if DEBUG || SNAPAI_PREVIEW
+    func previewEncryptedSync() {
+        settingsNavigation.showEncryptedSync = true
+        showSettings(section: .extensions)
+    }
+    #endif
+
     var hasOpenMainWindow: Bool {
         [settingsWindow, onboardingWindow].compactMap { $0 }.contains { $0.isVisible || $0.isMiniaturized }
     }

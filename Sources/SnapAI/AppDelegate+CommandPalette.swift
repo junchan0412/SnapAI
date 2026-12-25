@@ -29,6 +29,11 @@ extension AppDelegate {
             systemImage: SettingsSection.activity.icon, keywords: "activity 请求记录",
             perform: { [weak self] in self?.showSettings(section: .activity) }
         ))
+        items.append(CommandPaletteItem(
+            id: "settings-extensions", title: "打开扩展与同步", subtitle: "管理动作扩展、访问权限与加密同步",
+            systemImage: SettingsSection.extensions.icon, keywords: "extensions 扩展与同步",
+            perform: { [weak self] in self?.showSettings(section: .extensions) }
+        ))
         if let descriptor = WriteBackCommandFactory.undoDescriptor(
             for: lastWriteBackRecord?.writeBackCommandInput
         ) {
@@ -44,7 +49,7 @@ extension AppDelegate {
                 }
             ))
         }
-        let actionCommandInputs = settings.actions.map { action in
+        let actionCommandInputs = settings.enabledActions.map { action in
             ActionCommandInput(id: action.id,
                                name: action.name,
                                group: action.group,

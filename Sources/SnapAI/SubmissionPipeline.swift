@@ -70,13 +70,15 @@ final class SubmissionPipeline {
                        autoReplaceEnabled: Bool = false,
                        captureMethod: TextCaptureMethod? = nil,
                        sourceContext: SelectionSourceContext? = nil,
-                       fromWorkspace: Bool = false) -> Bool {
-        guard let host else { return false }
+                       fromWorkspace: Bool = false,
+                       automation: Bool = false) -> Bool {
+        guard let host, host.settings.permits(action, automation: automation) else { return false }
         guard let prepared = prepareTextForSubmission(text,
                                                       action: action,
                                                       imageData: imageData,
                                                       imageMimeType: imageMimeType,
                                                       sourceContext: sourceContext) else { return false }
+        guard host.settings.permits(action, automation: automation) else { return false }
         if fromWorkspace {
             // Only detach the previous selection after the user confirms the preview.
             host.captureGeneration += 1

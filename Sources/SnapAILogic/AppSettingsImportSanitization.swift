@@ -9,6 +9,7 @@ extension AppSettings {
         exportSettings.history = []
         exportSettings.actionUsageCounts = [:]
         exportSettings.recentActionIDs = []
+        exportSettings.extensions = []
         exportSettings.panelWidth = Self.defaultPanelWidth
         exportSettings.panelHeight = Self.defaultPanelHeight
         exportSettings.resultPanelDismissMode = .keepAfterResult
@@ -198,7 +199,7 @@ extension AppSettings {
         var seenIDs = Set<String>()
         let cleaned = actions.prefix(importedActionLimit).map { action in
             var copy = action
-            copy.id = uniqueImportedID(action.id, seenIDs: &seenIDs)
+            copy.id = uniqueImportedID(action.id.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("extension:") ? "" : action.id, seenIDs: &seenIDs)
             copy.name = limitedImportedString(action.name.trimmingCharacters(in: .whitespacesAndNewlines),
                                               maxLength: AIAction.maxNameLength,
                                               fallback: "新动作")

@@ -2,11 +2,23 @@
 
 SnapAI 是一款原生 macOS 菜单栏 AI 助手。选中文字就能翻译、润色、总结或解释代码，也可以在工作台写问题、附加图片，或接着上次的对话继续。
 
-[下载 SnapAI 3.3.0（Apple Silicon）](https://github.com/junchan0412/SnapAI/releases/download/v3.3.0/SnapAI-v3.3.0.zip) · [发布说明](docs/releases/RELEASE_NOTES_3.3.0.md) · [文档索引](docs/README.md)
+[下载 SnapAI 4.0.0（Apple Silicon）](https://github.com/junchan0412/SnapAI/releases/download/v4.0.0/SnapAI-v4.0.0.zip) · [发布说明](docs/releases/RELEASE_NOTES_4.0.0.md) · [文档索引](docs/README.md)
 
 ![工作台的提问区、常用动作和最近记录](docs/screenshots/snapai-workspace-light.png)
 
-## 当前版本 3.3.0
+## 当前版本 4.0.0
+
+- 在「扩展与同步」查看、安装和升级 JSON 动作模板。模型调用、自动化与历史保存分别授权。打开内置示例可复制模板并检查提示词。
+- 通过云盘目录同步动作与任务流、上下文或路由偏好。首次配对需要单独传递密钥，冲突按配置组确认。详见[配对与恢复说明](docs/releases/RELEASE_NOTES_4.0.0.md)。
+- 任务流可为每一步选择首选模型、传递前确认、取消并重试。展开已完成步骤可查看输入、原始输出和耗时。
+
+![动作扩展与可选授权](docs/screenshots/snapai-extensions-light.png)
+
+![加密同步范围与密钥配对](docs/screenshots/snapai-sync-light.png)
+
+![逐步选择模型与确认节点](docs/screenshots/snapai-workflow-light.png)
+
+## 追问与请求记录
 
 - 结果窗口可为单个会话绑定项目背景，也可选择跟随全局或停用项目。已启用的项目背景和任务记忆会随追问和重试发送。
 - 手动添加任务记忆，或从对话摘取并追溯原消息。支持启用、删除和发送前预览。记忆遵守会话保留与隐私策略。

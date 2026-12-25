@@ -35,11 +35,12 @@ extension AppDelegate {
                 throw SnapAIIntentError.actionUnavailable
             }
             let action = try selected.applyingAutomationOptions(options, settings: settings)
+            guard settings.permits(action, automation: true) else { throw SnapAIIntentError.actionUnavailable }
             previousApp = nil
             previousSelectionSnapshot = nil
             previousCaptureMethod = nil
             guard runQuickInput(text: text, action: action,
-                                autoReplaceEnabled: AutomationWriteBackPolicy.url.autoReplaceEnabled) else {
+                                autoReplaceEnabled: AutomationWriteBackPolicy.url.autoReplaceEnabled, automation: true) else {
                 throw SnapAIIntentError.privacyCancelled
             }
         case let .openQuickInput(text, actionQuery):
@@ -116,12 +117,18 @@ extension AppDelegate {
 
     func runAutomationAction(actionQuery: String?,
                              text: String,
+                             model: ActionWorkflow.Model? = nil,
                              timeout: TimeInterval = 120) async throws -> String {
         guard submissionPipeline != nil else {
             throw SnapAIIntentError.appUnavailable("SnapAI 尚未完成启动，请稍后重试。")
         }
-        guard let action = actionForAutomation(query: actionQuery) else {
+        guard var action = actionForAutomation(query: actionQuery) else {
             throw SnapAIIntentError.actionUnavailable
+        }
+        if let model {
+            guard model.available(in: settings) else { throw SnapAIIntentError.modelUnavailable }
+            action.providerID = model.providerID
+            action.modelOverride = model.name
         }
         let execution = AutomationActionExecution(settings: settings)
         return try await execution.run(text: text, action: action, timeout: timeout) { text, action in
@@ -309,7 +316,7 @@ extension AppDelegate {
     }
 
     func actionForAutomation(query: String?) -> AIAction? {
-        AutomationActionSelection.resolve(query: query, actions: settings.actions)
+        AutomationActionSelection.resolve(query: query, actions: settings.automationActions)
     }
 
     func settingsSection(for raw: String?) -> SettingsSection {

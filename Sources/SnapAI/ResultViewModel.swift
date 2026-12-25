@@ -241,6 +241,7 @@ final class ResultViewModel: ObservableObject {
     }
 
     private func prepareInitialSubmission(action: AIAction) -> PrivacyPreparedSubmission? {
+        guard validateExtension(action) else { return nil }
         let imageData = sourceImageData
         let imageMimeType = sourceImageMimeType
         let sourceContext = pendingSourceContext
@@ -278,7 +279,7 @@ final class ResultViewModel: ObservableObject {
 
     func sendFollowUp() {
         let q = followUp.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !q.isEmpty, !isGenerating else { return }
+        guard !q.isEmpty, !isGenerating, validateExtension(action) else { return }
         let assistantText = completeText
         guard let prepared = submissionCoordinator.prepare(text: q,
                                                            action: action,
@@ -309,7 +310,7 @@ final class ResultViewModel: ObservableObject {
     }
 
     func retry() {
-        guard !isGenerating else { return }
+        guard !isGenerating, validateExtension(action) else { return }
         var messages = submissionCoordinator.currentMessages()
         if let session = conversationSession {
             messages.removeAll { $0.role == .system }
@@ -506,7 +507,16 @@ final class ResultViewModel: ObservableObject {
     }
 
     private var journalEntry: RequestJournal.Entry?
+    private func validateExtension(_ candidate: AIAction) -> Bool {
+        guard settings.permits(candidate) else {
+            errorMessage = "扩展已停用、权限已变更或版本已更新，请重新选择动作。"
+            return false
+        }
+        return true
+    }
+
     private func runStream(hasImage: Bool, retry: Bool = false) {
+        guard validateExtension(action) else { return }
         journalEntry = RequestJournal.Entry(retry: retry)
         let input = ResultRequestPreparationInput(
             action: action,
@@ -647,7 +657,7 @@ final class ResultViewModel: ObservableObject {
                 let failure = recordedFailure.failure
                 let failedDiagnostics = recordedFailure.diagnostics
                 self.updateRequestDiagnostics(failedDiagnostics)
-                if failure.decision.shouldTryNext {
+                if failure.decision.shouldTryNext && self.settings.permits(self.action) {
                     self.networkCompletedAt = nil
                     self.streamingCoordinator.reset()
                     self.output = ""
@@ -709,7 +719,7 @@ final class ResultViewModel: ObservableObject {
             replaceByDefault: action.replaceByDefault, outputText: completeText, errorMessage: errorMessage)
         let context = ResultCompletionContext(
             recordUsage: recordUsage,
-            saveHistory: saveHistory,
+            saveHistory: saveHistory && settings.permits(action),
             additionalHistoryTags: additionalHistoryTags,
             action: action,
             sourceText: sourceText,

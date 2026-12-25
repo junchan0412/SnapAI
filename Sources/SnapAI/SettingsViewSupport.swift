@@ -126,6 +126,8 @@ final class SettingsNavigationModel: ObservableObject {
     @Published var generalGroup: GeneralSettingsGroup = .appearance
     @Published var selectedProviderID: String?
     let workflowRun = WorkflowRun()
+    let syncSession = SyncSession()
+    @Published var showEncryptedSync = false
     private(set) var history: HistoryWindowModel?
     private let settings: AppSettings
 
