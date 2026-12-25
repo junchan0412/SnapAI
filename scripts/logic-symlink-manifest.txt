@@ -6,6 +6,7 @@ Action.swift
 ActionCommand.swift
 ActionPipeline.swift
 ActionTemplateLibrary.swift
+ActionWorkflow.swift
 AppSettingsContext.swift
 AppSettingsHistory.swift
 AppSettingsImportSanitization.swift
