@@ -122,6 +122,8 @@ package final class AppSettings: ObservableObject, Codable {
     // 结果浮窗失焦行为(#bug1)
     @Published package var resultPanelDismissMode: ResultPanelDismissMode = .keepAfterResult
     // 统计(#11) 动作使用次数,key = 动作名
+    @Published package var favoriteActionIDs: Set<String> = []
+    @Published package var recentActionIDs: [String] = []
     @Published package var actionUsageCounts: [String: Int] = [:]
     // iCloud 同步开关(#9)
     @Published package var iCloudSyncEnabled: Bool = false
@@ -223,7 +225,7 @@ package final class AppSettings: ObservableObject, Codable {
         case imageOCREnabled
         case history, historyLimit, historyContentStorage, savedHistoryFilters, onboardingDone, panelWidth, panelHeight
         case resultPanelDismissMode
-        case actionUsageCounts, iCloudSyncEnabled
+        case favoriteActionIDs, recentActionIDs, actionUsageCounts, iCloudSyncEnabled
         case iCloudDeviceID, iCloudRevision, iCloudUpdatedAt, iCloudLastSyncAt, iCloudLastSyncStatus, iCloudLastRemoteDeviceID
         case iCloudHasLocalChanges
         // 旧:单配置(仅用于迁移,不再写出)
@@ -343,6 +345,9 @@ package final class AppSettings: ObservableObject, Codable {
             needsPostLoadSave = true
         }
         resultPanelDismissMode = (try? c.decode(ResultPanelDismissMode.self, forKey: .resultPanelDismissMode)) ?? .keepAfterResult
+        let ids = Set(actions.map(\.id))
+        favoriteActionIDs = (try? c.decode(Set<String>.self, forKey: .favoriteActionIDs))?.intersection(ids) ?? []
+        recentActionIDs = Array(((try? c.decode([String].self, forKey: .recentActionIDs)) ?? []).filter(ids.contains).prefix(10))
         let decodedActionUsageCounts = (try? c.decode([String: Int].self, forKey: .actionUsageCounts)) ?? [:]
         actionUsageCounts = Self.sanitizedStoredActionUsageCounts(decodedActionUsageCounts)
         if actionUsageCounts != decodedActionUsageCounts {
@@ -443,6 +448,8 @@ package final class AppSettings: ObservableObject, Codable {
         try c.encode(panelWidth, forKey: .panelWidth)
         try c.encode(panelHeight, forKey: .panelHeight)
         try c.encode(resultPanelDismissMode, forKey: .resultPanelDismissMode)
+        try c.encode(favoriteActionIDs.intersection(actions.map(\.id)).sorted(), forKey: .favoriteActionIDs)
+        try c.encode(recentActionIDs, forKey: .recentActionIDs)
         try c.encode(actionUsageCounts, forKey: .actionUsageCounts)
         try c.encode(iCloudSyncEnabled, forKey: .iCloudSyncEnabled)
         try c.encode(iCloudDeviceID, forKey: .iCloudDeviceID)

@@ -302,63 +302,51 @@ struct ContextProfileSettingsSection: View {
     let commit: () -> Void
     let applyCommit: (SettingsCommitPolicy) -> Void
 
+    var history: (() -> Void)?
+    @State private var query = ""
+    @State private var pending: ContextProfile?
+    @State private var copied = false
+
     var body: some View {
-        SnapAISectionGroup("背景上下文包") {
-            EmptyView()
-        } content: {
-            SnapAISettingRow(
-                title: "当前启用上下文包",
-                subtitle: "将常用项目背景、术语表或个人写作偏好自动注入全局提示词。",
-                icon: "doc.text.below.ecg",
-                iconTint: .indigo
-            ) {
-                Picker("", selection: $settings.activeContextProfileID) {
-                    Text("不使用上下文").tag("")
-                    ForEach(settings.contextProfiles) { profile in
-                        Text(profile.name).tag(profile.id)
-                    }
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Label(settings.activeContextProfile?.name ?? "仅使用全局提示词", systemImage: "text.book.closed")
+                        .font(.headline).lineLimit(1)
+                    Spacer()
+                    Button("取消使用") { settings.activeContextProfileID = ""; commit() }
+                        .disabled(settings.activeContextProfileID.isEmpty)
+                    Button(copied ? "已复制" : "复制实际提示") {
+                        NSPasteboard.general.clearContents()
+                        copied = NSPasteboard.general.setString(settings.effectiveSystemPrompt, forType: .string)
+                    }.disabled(settings.effectiveSystemPrompt.isEmpty)
                 }
-                .labelsHidden()
-                .controlSize(.small)
-                .frame(width: 168)
-                .accessibilityLabel("当前使用的上下文包")
-                .onChange(of: settings.activeContextProfileID) { commit() }
+                DisclosureGroup("预览实际系统提示（\(settings.effectiveSystemPrompt.count) 字）") {
+                    Text(settings.effectiveSystemPrompt).textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }.font(.callout)
+                Text("选中的内容会随新提问发送给模型。停用或取消使用可保留原文。")
+                    .font(.caption).foregroundStyle(.secondary)
+            }.padding(16).snapAIGlassCard()
+            HStack {
+                TextField("搜索名称或正文", text: $query).textFieldStyle(.plain).padding(8).snapAIGlassField()
+                    .accessibilityLabel("搜索上下文")
+                if let history { Button("从历史创建…", action: history) }
             }
-
-            SnapAIFormDivider()
-
-            VStack(alignment: .leading, spacing: 0) {
-                Button {
-                    ui.showContextProfiles.toggle()
-                } label: {
-                    HStack(spacing: 8) {
-                        Text("管理上下文包列表")
-                            .font(SnapAIUI.Typography.bodyText.weight(.medium))
-                        SnapAIStatusPill(title: "共 \(settings.contextProfiles.count) 个",
-                                         systemImage: "folder",
-                                         tint: .secondary)
-                        Spacer()
-                        Image(systemName: ui.showContextProfiles ? "chevron.up" : "chevron.down")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(.tertiary)
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-
-                if ui.showContextProfiles {
-                    SnapAIFormDivider(inset: 14)
-                    VStack(alignment: .leading, spacing: 10) {
-                        ForEach(settings.contextProfiles) { profile in
-                            profileRow(profile)
-                        }
-                        addProfileRow
-                    }
-                    .padding(14)
-                }
+            addProfileRow.disabled(settings.contextProfiles.count >= AppSettings.importedContextProfileLimit)
+            let matches = settings.contextProfiles.filter { $0.matches(query) }
+            if matches.isEmpty { Text("暂无匹配的上下文包").foregroundStyle(.secondary) }
+            ForEach(matches) { profile in profileRow(profile) }
+        }
+        .onChange(of: settings.effectiveSystemPrompt) { copied = false }
+        .confirmationDialog("删除上下文包？", isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
+                            titleVisibility: .visible, presenting: pending) { profile in
+            Button("删除", role: .destructive) {
+                if settings.activeContextProfileID == profile.id { settings.activeContextProfileID = "" }
+                settings.contextProfiles.removeAll { $0.id == profile.id }
+                commit()
             }
+            Button("取消", role: .cancel) {}
         }
     }
 
@@ -376,40 +364,37 @@ struct ContextProfileSettingsSection: View {
                     .controlSize(.small)
                     .accessibilityLabel("上下文包名称")
 
-                if settings.activeContextProfileID == profile.id {
-                    Text("当前生效")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(Color.accentColor)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 1.5)
-                        .background(Color.accentColor.opacity(0.12), in: Capsule())
-                }
-
-                Button {
-                    if settings.activeContextProfileID == profile.id {
-                        settings.activeContextProfileID = ""
-                    }
-                    settings.contextProfiles.removeAll { $0.id == profile.id }
+                Button(settings.activeContextProfile?.id == profile.id ? "使用中" : "使用") {
+                    settings.activeContextProfileID = profile.id
                     commit()
-                } label: {
-                    Image(systemName: "trash")
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-                .help("删除上下文包")
+                }.disabled(!profile.usable || settings.activeContextProfile?.id == profile.id)
+                Button("创建副本") {
+                    var copy = profile
+                    copy.name = String(profile.name.prefix(76)) + " 副本"
+                    copy.id = UUID().uuidString
+                    copy.updatedAt = Date()
+                    settings.contextProfiles.append(copy)
+                    query = ""
+                    commit()
+                }.disabled(settings.contextProfiles.count >= AppSettings.importedContextProfileLimit)
+                Button { pending = profile } label: { Image(systemName: "trash") }
+                    .buttonStyle(.borderless).accessibilityLabel("删除上下文包 " + profile.name)
             }
-
+            HStack {
+                Text(profile.fromHistory == true ? "来源于历史" : "上下文包")
+                if let date = profile.updatedAt { Text(date, format: .dateTime.month().day().hour().minute()) }
+                Spacer()
+                Text("\(profile.content.count) / 40000 字")
+            }.font(.caption).foregroundStyle(.secondary)
             TextEditor(text: bindingForContextProfile(profile.id, \.content, policy: .deferredSave))
                 .accessibilityLabel("上下文包 \(profile.name) 的内容")
                 .font(.system(size: 12))
-                .frame(height: 62)
+                .frame(height: 108)
                 .scrollContentBackground(.hidden)
                 .padding(6)
                 .snapAIGlassField(radius: 6)
         }
-        .padding(8)
-        .background(SnapAIUI.Surface.quiet,
-                    in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .padding(14).snapAIGlassCard()
     }
 
     private var addProfileRow: some View {
@@ -439,7 +424,13 @@ struct ContextProfileSettingsSection: View {
             },
             set: { newValue in
                 guard let idx = settings.contextProfiles.firstIndex(where: { $0.id == id }) else { return }
-                settings.contextProfiles[idx][keyPath: keyPath] = newValue
+                var profile = settings.contextProfiles[idx]
+                profile[keyPath: keyPath] = newValue
+                profile.content = String(profile.content.prefix(AppSettings.importedContextContentLimit))
+                profile.name = String(profile.name.prefix(AppSettings.importedContextNameLimit))
+                profile.updatedAt = Date()
+                settings.contextProfiles[idx] = profile
+                if !profile.isEnabled && settings.activeContextProfileID == id { settings.activeContextProfileID = "" }
                 applyCommit(policy)
             }
         )
@@ -448,9 +439,11 @@ struct ContextProfileSettingsSection: View {
     private func addContextProfile() {
         let name = ui.newContextName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return }
-        let profile = ContextProfile(name: name, content: "")
+        guard settings.contextProfiles.count < AppSettings.importedContextProfileLimit else { return }
+        var profile = ContextProfile(name: String(name.prefix(80)), content: "")
+        profile.updatedAt = Date()
         settings.contextProfiles.append(profile)
-        settings.activeContextProfileID = profile.id
+        query = ""
         ui.newContextName = ""
         commit()
     }

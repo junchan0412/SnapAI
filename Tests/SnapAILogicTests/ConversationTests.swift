@@ -218,3 +218,35 @@ func testConversationStoreReportsCorruptionAndWriteFailure() {
         }
     }
 }
+
+func testWorkspaceLibrary() {
+    withConversationStore { url, store in
+        for index in 1...3 {
+            _ = try store.save(conversationFixture(date: Date(timeIntervalSince1970: Double(index))),
+                               historyLimit: 3, contentStorage: .full).get()
+        }
+        var rows = try store.library(limit: 3).get()
+        rows[2].pinned = true
+        rows[1].favorite = true
+        rows[1].archived = true
+        try store.update(rows[1]).get()
+        try store.update(rows[2]).get()
+        let saved = try ConversationStore(url: url).library(limit: 3).get()
+        expect(saved == Array(rows.reversed()), "pins and favorites precede recency, archive persists")
+        expect(saved[0].matches("分析 第二行") && !saved[0].matches("分析 缺失"), "search combines action and preview")
+        let old = try store.load(id: rows[2].id).get()!
+        try store.prune(limit: 1).get()
+        _ = try store.save(old, historyLimit: 3, contentStorage: .full).get()
+        try conversationExpect(try store.library(limit: 3).get().allSatisfy { !$0.pinned && !$0.favorite }, "pruning removes flags")
+        let settings = AppSettings()
+        let action = settings.actions[0]
+        settings.favoriteActionIDs = [action.id, "missing"]
+        settings.recordActionUsage(actionName: action.name, id: action.id)
+        settings.contextProfiles = [ContextProfile(name: "文案", content: "WorkSpace")]
+        let decoded = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(settings))
+        expect(decoded.favoriteActionIDs == [action.id] && decoded.recentActionIDs == [action.id], "favorites and recent use stable IDs")
+        expect(decoded.activeContextProfile == nil && decoded.contextProfiles[0].matches("workspace"), "inactive context stays inactive")
+        expect(AutomationSettingsSectionSelection.resolve("context", fallback: .general) == .context, "context URL opens the center")
+        expect(AutomationURLCommand.parse(URL(string: "snapai://context/clear")!) == .clearContext, "context clearing is still supported")
+    }
+}

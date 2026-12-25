@@ -125,7 +125,10 @@ extension AppSettings {
         save()
     }
 
-    package func recordActionUsage(actionName: String) {
+    package func recordActionUsage(actionName: String, id: String? = nil) {
+        if let id, actions.contains(where: { $0.id == id }) {
+            recentActionIDs = [id] + recentActionIDs.filter { $0 != id }.prefix(9)
+        }
         let name = Self.limitedImportedString(actionName.trimmingCharacters(in: .whitespacesAndNewlines),
                                               maxLength: AIAction.maxNameLength,
                                               fallback: "未命名动作")

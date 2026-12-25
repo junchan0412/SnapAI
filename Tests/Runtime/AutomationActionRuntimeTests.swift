@@ -78,7 +78,9 @@ func runAutomationActionRuntimeTests() async -> [String] {
     check(settings.actionUsageCounts[action.name] == 1 && settings.history.isEmpty,
           "successful execution records usage once and respects disabled history")
     do {
-        let decoded = try JSONDecoder().decode(AutomationActionResult.self, from: Data(success.json().utf8))
+        let decoded = try JSONDecoder().decode(AutomationActionResult.self, from: Data(success.json(actionID: action.id, started: ProcessInfo.processInfo.systemUptime - 1).utf8))
+        check(decoded.actionID == action.id && UUID(uuidString: decoded.requestID) != nil && decoded.elapsedMilliseconds >= 999,
+              "JSON includes the resolved action and request timing")
         check(decoded.status == "succeeded" && decoded.text == answer,
               "JSON output preserves the exact body for Shortcuts dictionary actions")
     } catch { failures.append("Shortcuts: success JSON cannot be decoded") }

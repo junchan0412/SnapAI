@@ -13,6 +13,7 @@ enum SnapAIIntentError: LocalizedError, CustomNSError {
     case timedOut
     case requestFailed(String)
     case emptyResponse
+    case contextUnavailable
     case draftConflict
 
     var code: String {
@@ -26,6 +27,7 @@ enum SnapAIIntentError: LocalizedError, CustomNSError {
         case .cancelled: return "cancelled"
         case .timedOut: return "timed_out"
         case .requestFailed: return "request_failed"
+        case .contextUnavailable: return "context_unavailable"
         case .draftConflict: return "draft_conflict"
         case .emptyResponse: return "empty_response"
         }
@@ -41,6 +43,7 @@ enum SnapAIIntentError: LocalizedError, CustomNSError {
         case .cancelled: return "已取消 SnapAI 处理。"
         case .timedOut: return "SnapAI 处理超时，请重试或增加等待时间。"
         case .requestFailed(let message): return SensitiveTextSanitizer.sanitizedMessage(message)
+        case .contextUnavailable: return "请指定已启用且有正文的上下文包名称或 ID。"
         case .draftConflict: return "快捷提问正在编辑。请先完成截图或裁剪，发送或移除草稿和附件后再试。"
         case .emptyResponse: return "AI 未返回正文，请重试。"
         }
@@ -59,6 +62,7 @@ enum SnapAIIntentError: LocalizedError, CustomNSError {
         case .cancelled: return 5
         case .timedOut: return 6
         case .requestFailed: return 7
+        case .contextUnavailable: return 12
         case .draftConflict: return 11
         case .emptyResponse: return 8
         }
@@ -80,6 +84,9 @@ struct AutomationActionResult: Codable {
         var message: String
     }
 
+    var requestID = UUID().uuidString
+    var actionID: String?
+    var elapsedMilliseconds = 0
     var status: String
     var text: String
     var error: Failure?
@@ -96,10 +103,13 @@ struct AutomationActionResult: Codable {
         self.error = Failure(code: failure.code, message: failure.message)
     }
 
-    func json() throws -> String {
+    func json(actionID: String? = nil, started: TimeInterval? = nil) throws -> String {
+        var result = self
+        if let actionID { result.actionID = actionID }
+        if let started { result.elapsedMilliseconds = Int(max(0, ProcessInfo.processInfo.systemUptime - started) * 1000) }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        return String(decoding: try encoder.encode(self), as: UTF8.self)
+        return String(decoding: try encoder.encode(result), as: UTF8.self)
     }
 }
 

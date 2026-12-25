@@ -8,6 +8,7 @@ extension AppSettings {
         }
         exportSettings.history = []
         exportSettings.actionUsageCounts = [:]
+        exportSettings.recentActionIDs = []
         exportSettings.panelWidth = Self.defaultPanelWidth
         exportSettings.panelHeight = Self.defaultPanelHeight
         exportSettings.resultPanelDismissMode = .keepAfterResult
@@ -445,6 +446,7 @@ extension AppSettings {
             return copy
         }
 
+        guard !activeID.isEmpty else { return (cleaned, "") }
         let active = cleaned.first { profile in
             profile.id == requestedActiveID &&
             profile.isEnabled &&

@@ -5,6 +5,13 @@ package struct ContextProfile: Codable, Identifiable, Equatable {
     package var name: String
     package var content: String
     package var isEnabled: Bool
+    package var updatedAt: Date?
+    package var fromHistory: Bool?
+
+    package var usable: Bool { isEnabled && !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    package func matches(_ query: String) -> Bool {
+        query.isEmpty || name.localizedCaseInsensitiveContains(query) || content.localizedCaseInsensitiveContains(query)
+    }
 
     package static func defaults() -> [ContextProfile] {
         [

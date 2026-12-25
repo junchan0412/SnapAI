@@ -64,6 +64,49 @@ package final class ConversationStore {
         }
     }
 
+    package struct Item: Identifiable, Equatable {
+        package let summary: ConversationSessionSummary
+        package var id: String { summary.id }
+        package var pinned: Bool
+        package var favorite: Bool
+        package var archived: Bool
+
+        package func matches(_ query: String) -> Bool {
+            let label = summary.actionName + " " + summary.preview
+            return query.split(whereSeparator: \.isWhitespace).allSatisfy { label.localizedCaseInsensitiveContains(String($0)) }
+        }
+    }
+
+    package func library(limit: Int) -> Result<[Item], Error> {
+        access { db in
+            let stmt = try self.prepare(db, """
+            SELECT s.summary, m.pinned, m.favorite, m.archived FROM conversation_sessions s
+            LEFT JOIN conversation_metadata m ON s.id = m.id
+            ORDER BY COALESCE(m.pinned,0) DESC, COALESCE(m.favorite,0) DESC, s.updatedAt DESC, s.id DESC LIMIT ?;
+            """, [max(0, limit)])
+            defer { sqlite3_finalize(stmt) }
+            var items: [Item] = []
+            while true {
+                switch sqlite3_step(stmt) {
+                case SQLITE_DONE: return items
+                case SQLITE_ROW:
+                    let summary = try PropertyListDecoder().decode(ConversationSessionSummary.self, from: self.blob(stmt, column: 0))
+                    items.append(Item(summary: summary, pinned: sqlite3_column_int(stmt, 1) != 0,
+                                      favorite: sqlite3_column_int(stmt, 2) != 0, archived: sqlite3_column_int(stmt, 3) != 0))
+                default: throw self.failure(db)
+                }
+            }
+        }
+    }
+
+    package func update(_ item: Item) -> Result<Void, Error> {
+        access { db in
+            try self.execute(db, """
+            INSERT OR REPLACE INTO conversation_metadata(id,pinned,favorite,archived) VALUES(?,?,?,?);
+            """, [item.id, item.pinned ? 1 : 0, item.favorite ? 1 : 0, item.archived ? 1 : 0])
+        }
+    }
+
     package func delete(id: String) -> Result<Void, Error> {
         access { db in try self.execute(db, "DELETE FROM conversation_sessions WHERE id = ?;", [id]) }
     }
@@ -102,6 +145,13 @@ package final class ConversationStore {
             );
             """)
             try execute(connection, "CREATE INDEX IF NOT EXISTS conversation_sessions_updated ON conversation_sessions(updatedAt DESC, id DESC);")
+            try execute(connection, "PRAGMA foreign_keys=ON;")
+            try execute(connection, """
+            CREATE TABLE IF NOT EXISTS conversation_metadata (
+                id TEXT PRIMARY KEY REFERENCES conversation_sessions(id) ON DELETE CASCADE,
+                pinned INTEGER NOT NULL, favorite INTEGER NOT NULL, archived INTEGER NOT NULL
+            );
+            """)
             return .success(try operation(connection))
         } catch {
             return .failure(error)

@@ -46,6 +46,8 @@ struct SnapAIRunActionIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> {
+        let started = ProcessInfo.processInfo.systemUptime
+        var actionID: String?
         do {
             try Task.checkCancellation()
             guard (1...600).contains(timeoutSeconds) else { throw SnapAIIntentError.invalidTimeout }
@@ -53,16 +55,17 @@ struct SnapAIRunActionIntent: AppIntent {
             guard let delegate = NSApp.delegate as? AppDelegate else {
                 throw SnapAIIntentError.appUnavailable("SnapAI 未在运行。")
             }
+            actionID = delegate.actionForAutomation(query: action?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty)?.id
             let output = try await delegate.runAutomationAction(
                 actionQuery: action?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
                 text: resolved,
                 timeout: TimeInterval(timeoutSeconds)
             )
-            return .result(value: outputFormat == .json ? try AutomationActionResult(text: output).json() : output)
+            return .result(value: outputFormat == .json ? try AutomationActionResult(text: output).json(actionID: actionID, started: started) : output)
         } catch {
             let failure = SnapAIIntentError.normalized(error)
             guard outputFormat == .json else { throw failure }
-            return .result(value: try AutomationActionResult(error: failure).json())
+            return .result(value: try AutomationActionResult(error: failure).json(actionID: actionID, started: started))
         }
     }
 }
@@ -116,6 +119,27 @@ private extension String {
 }
 
 /// 快捷指令快捷方式(Shortcuts App 边栏):三个 Intent 一键可达。
+struct SnapAIContextIntent: AppIntent {
+    static var title: LocalizedStringResource = "切换 SnapAI 上下文"
+    @Parameter(title: "上下文名称或 ID") var profile: String?
+    @Parameter(title: "取消使用当前上下文", default: false) var clear: Bool
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ReturnsValue<String> {
+        try Task.checkCancellation()
+        guard let app = NSApp.delegate as? AppDelegate else { throw SnapAIIntentError.appUnavailable("请启动 SnapAI。") }
+        if clear {
+            app.clearContextFromAutomation()
+            return .result(value: "")
+        }
+        guard let value = AutomationContextSelection.resolve(profileQuery: profile, settings: app.settings) else {
+            throw SnapAIIntentError.contextUnavailable
+        }
+        app.switchContextFromAutomation(profileQuery: value.profileID)
+        return .result(value: value.profileID)
+    }
+}
+
 struct SnapAIShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: SnapAIRunActionIntent(),
@@ -126,6 +150,8 @@ struct SnapAIShortcuts: AppShortcutsProvider {
                     phrases: ["打开 SnapAI 快捷提问"],
                     shortTitle: "SnapAI 快捷提问",
                     systemImageName: "text.bubble")
+        AppShortcut(intent: SnapAIContextIntent(), phrases: ["切换 SnapAI 上下文"],
+                    shortTitle: "切换 SnapAI 上下文", systemImageName: "text.book.closed")
         AppShortcut(intent: SnapAISwitchModelIntent(),
                     phrases: ["切换 SnapAI 模型"],
                     shortTitle: "切换 SnapAI 模型",

@@ -30,6 +30,7 @@ struct SettingsWorkspaceSidebar: View {
             )) {
                 Section {
                     sidebarRow(.workspace)
+                    sidebarRow(.context)
                     sidebarRow(.history)
                 }
                 Section("模型与动作") {

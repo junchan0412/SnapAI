@@ -1,6 +1,10 @@
 import Foundation
 import SnapAILogic
 
+extension Notification.Name {
+    static let conversationLibraryChanged = Notification.Name("SnapAI.conversationLibraryChanged")
+}
+
 @MainActor
 extension ResultViewModel {
     func conversationFollowUpMessages(assistantText: String, userText: String) -> [ChatMessage] {
@@ -39,7 +43,9 @@ extension ResultViewModel {
                 : (submissionPrivacy?.effectiveHistoryContentStorage ?? settings.historyContentStorage),
             protectsContent: contentExportProtectionEnabled)
         switch result {
-        case .success(let saved): return saved
+        case .success(let saved):
+            NotificationCenter.default.post(name: .conversationLibraryChanged, object: nil)
+            return saved
         case .failure:
             operationCoordinator.showError("会话保存失败，请先复制或导出结果。")
             return false
@@ -48,6 +54,7 @@ extension ResultViewModel {
 
     func restoreConversation(_ conversation: ConversationSession) {
         guard !isGenerating else { return }
+        stashFollowUp()
         resetOutput()
         conversationSession = conversation
         action = conversation.action
@@ -77,7 +84,7 @@ extension ResultViewModel {
             if messages.last?.role == .assistant { messages.removeLast() }
         }
         submissionCoordinator.replaceMessages(messages)
-        followUp = ""
+        followUp = followUpDrafts.removeValue(forKey: conversation.id) ?? ""
     }
 
     func branchConversation(through messageID: String) {

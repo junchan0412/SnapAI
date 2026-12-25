@@ -65,6 +65,7 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
     }
 
     func showGeneralSettings(_ group: GeneralSettingsGroup) {
+        if group == .context { showSettings(section: .context); return }
         settingsNavigation.generalGroup = group
         showSettings(section: .general)
     }

@@ -12,6 +12,16 @@ final class ResultViewModel: ObservableObject {
     var isPresenting: Bool { isStreaming && !isGenerating }
     @Published var errorMessage: String?
     @Published var followUp: String = ""
+    var followUpDrafts: [String: String] = [:]
+
+    func stashFollowUp() {
+        if let id = conversationSession?.id, !followUp.isEmpty, !contentExportProtectionEnabled,
+           settings.historyContentStorage == .full, settings.historyLimit > 0, conversationSession?.action.saveHistory == true {
+            if followUpDrafts.count >= 50, let first = followUpDrafts.keys.first { followUpDrafts[first] = nil }
+            followUpDrafts[id] = followUp
+        }
+        followUp = ""
+    }
     @Published var isPinned: Bool = false
     @Published var action: AIAction = AIAction()
     @Published var targetLanguage: TargetLanguage = .auto
@@ -254,6 +264,7 @@ final class ResultViewModel: ObservableObject {
             imageMimeType: sourceImageMimeType,
             sourceContext: pendingSourceContext
         )
+        stashFollowUp()
         conversationSession = ConversationSession(action: action, sourceText: sourceText,
             sourceImageData: retainedImageData, sourceImageMimeType: retainedImageMimeType,
             sourceImageWasSubmitted: sourceImageData != nil,

@@ -12,15 +12,26 @@ struct ActionSettingsSection: View {
     let applyCommit: (SettingsCommitPolicy) -> Void
 
     private let labelWidth: CGFloat = 68
-    private enum Scope: String, CaseIterable { case all = "全部", enabled = "已启用", disabled = "已停用" }
+    private enum Scope: String, CaseIterable { case all = "全部", enabled = "已启用", disabled = "已停用", favorite = "收藏", recent = "最近" }
+    @State private var sample = "请把这句话改得更清晰。"
     @State private var scope = Scope.all
     @State private var search = ""
     private var filtering: Bool { scope != .all || !search.isEmpty }
     private var matches: [AIAction] {
         let terms = search.split(whereSeparator: \.isWhitespace)
-        return settings.actions.filter { action in
+        let recent = settings.recentActionIDs
+        let source = scope == .recent ? settings.actions.sorted {
+            (recent.firstIndex(of: $0.id) ?? 10) < (recent.firstIndex(of: $1.id) ?? 10)
+        } : settings.actions
+        return source.filter { action in
             if action.id == ui.expandedActionID { return true }
-            guard scope == .all || (scope == .enabled) == action.isEnabled else { return false }
+            switch scope {
+            case .enabled: if !action.isEnabled { return false }
+            case .disabled: if action.isEnabled { return false }
+            case .favorite: if !settings.favoriteActionIDs.contains(action.id) { return false }
+            case .recent: if !recent.contains(action.id) { return false }
+            case .all: break
+            }
             let label = action.name + " " + action.group
             return terms.allSatisfy { label.localizedCaseInsensitiveContains(String($0)) }
         }
@@ -216,7 +227,7 @@ struct ActionSettingsSection: View {
                 }.padding(8).snapAIGlassField()
                 Picker("动作状态", selection: $scope) {
                     ForEach(Scope.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }.labelsHidden().pickerStyle(.segmented).frame(width: 210)
+                }.labelsHidden().pickerStyle(.segmented).frame(width: 312)
             }
             .onChange(of: search) { ui.expandedActionID = nil }
             .onChange(of: scope) { ui.expandedActionID = nil }
@@ -351,6 +362,13 @@ struct ActionSettingsSection: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(isExpanded ? "收起动作 \(action.name)" : "编辑动作 \(action.name)")
 
+                let favorite = settings.favoriteActionIDs.contains(action.id)
+                Button {
+                    if favorite { settings.favoriteActionIDs.remove(action.id) }
+                    else { settings.favoriteActionIDs.insert(action.id) }
+                    applyCommit(.saveOnly)
+                } label: { Image(systemName: favorite ? "star.fill" : "star").foregroundStyle(favorite ? Color.orange : .secondary) }
+                .buttonStyle(.borderless).accessibilityLabel((favorite ? "取消收藏" : "收藏") + action.name)
                 Toggle("启用\(action.name)", isOn: bindingForAction(action.id, \.isEnabled))
                     .labelsHidden()
                     .toggleStyle(.switch)
@@ -391,6 +409,19 @@ struct ActionSettingsSection: View {
             }
 
             actionHotKeyEditor(action)
+            HStack {
+                Text("同名动作累计使用 \(settings.actionUsageCounts[action.name, default: 0]) 次").foregroundStyle(.secondary)
+                Spacer()
+                Button("复制为新动作") {
+                    var copy = action
+                    copy.name += " 副本"
+                    addAction(copy)
+                }
+            }
+            DisclosureGroup("本地试填提示词") {
+                TextField("示例文字", text: $sample).accessibilityLabel("预览示例文字")
+                Text(action.render(text: sample)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+            }
 
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
@@ -610,6 +641,8 @@ struct ActionSettingsSection: View {
 
     private func deleteAction(_ id: String) {
         settings.actions.removeAll { $0.id == id }
+        settings.favoriteActionIDs.remove(id)
+        settings.recentActionIDs.removeAll { $0 == id }
         if ui.expandedActionID == id { ui.expandedActionID = nil }
         commit()
     }

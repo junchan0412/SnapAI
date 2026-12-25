@@ -59,7 +59,7 @@ final class ResultCompletionCoordinator {
         state.replace(with: metrics)
 
         if context.recordUsage {
-            settings.recordActionUsage(actionName: context.action.name)
+            settings.recordActionUsage(actionName: context.action.name, id: context.action.id)
         }
 
         var historySaveFailed = false

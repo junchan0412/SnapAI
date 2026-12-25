@@ -6,7 +6,8 @@ struct WorkspaceView: View {
     @ObservedObject var navigation: SettingsNavigationModel
     let input: QuickInputController
     let resume: ((ConversationSession) -> Void)?
-    @State private var favorites = false
+    @State private var editorID = UUID()
+    @State private var tab = 0
     @State private var showLibrary = false
 
     var body: some View {
@@ -28,22 +29,35 @@ struct WorkspaceView: View {
                 }
                 QuickInputView(model: input.model, embedded: true, onClose: {},
                                onCapture: input.captureScreen, onHeightChange: { _ in })
+                    .id(editorID)
                     .shadow(color: .black.opacity(0.05), radius: 8, y: 3)
+                HStack {
+                    Button { navigation.select(.context) } label: {
+                        Label(settings.activeContextProfile?.name ?? "上下文中心", systemImage: "text.book.closed").lineLimit(1)
+                    }.buttonStyle(.link)
+                    Spacer()
+                    Text("发送将开始新会话").font(.caption).foregroundStyle(.secondary)
+                }
                 WorkspaceActions(settings: settings, model: input.model) { navigation.select(.actions) }
                 HStack(spacing: 12) {
-                    Picker("记录范围", selection: $favorites) {
-                        Text("最近记录").tag(false)
-                        Text("收藏").tag(true)
-                    }.labelsHidden().pickerStyle(.segmented).frame(width: 165)
+                    Picker("记录范围", selection: $tab) {
+                        Text("最近记录").tag(0)
+                        Text("收藏").tag(1)
+                        Text("会话").tag(2)
+                    }.labelsHidden().pickerStyle(.segmented).frame(width: 232)
                     Spacer()
-                    if resume != nil {
+                    if tab == 2 {
+                        Button("新建会话") { tab = 0; editorID = UUID() }.buttonStyle(.link)
+                    } else if resume != nil {
                         Button { showLibrary = true } label: { Label("恢复会话", systemImage: "bubble.left.and.bubble.right") }
                             .buttonStyle(.borderless)
                     }
                     Button { navigation.select(.history) } label: { Label("全部记录", systemImage: "arrow.right") }
                         .buttonStyle(.borderless)
                 }.padding(.top, 8)
-                recentRecords
+                if tab == 2 {
+                    ConversationLibraryView(settings: settings, embedded: true, restore: { resume?($0) })
+                } else { recentRecords }
             }
             .padding(.horizontal, 28).padding(.vertical, 22)
         }
@@ -53,13 +67,13 @@ struct WorkspaceView: View {
     }
 
     private var recentRecords: some View {
-        let entries = Array(settings.history.lazy.filter { !favorites || $0.isFavorite }.prefix(6))
+        let entries = Array(settings.history.lazy.filter { tab != 1 || $0.isFavorite }.prefix(6))
         return VStack(spacing: 0) {
             if entries.isEmpty {
                 VStack(spacing: 8) {
-                    Image(systemName: favorites ? "star" : "clock.arrow.circlepath").font(.title)
-                    Text(favorites ? "还没有收藏" : "还没有历史记录").font(.headline)
-                    Text(favorites ? "在历史记录中点亮星标，就能在这里快速找到回答。" : "使用开启了历史保存的动作后，最近的问答会出现在这里。")
+                    Image(systemName: tab == 1 ? "star" : "clock.arrow.circlepath").font(.title)
+                    Text(tab == 1 ? "还没有收藏" : "还没有历史记录").font(.headline)
+                    Text(tab == 1 ? "在历史记录中点亮星标，就能在这里快速找到回答。" : "使用开启了历史保存的动作后，最近的问答会出现在这里。")
                         .foregroundStyle(SnapAIUI.Surface.caption)
                 }.frame(maxWidth: .infinity).padding(32)
             }
@@ -90,7 +104,10 @@ private struct WorkspaceActions: View {
 
     var body: some View {
         let counts = settings.actionUsageCounts
-        let actions = settings.enabledActions.sorted { counts[$0.name, default: 0] > counts[$1.name, default: 0] }
+        let actions = settings.enabledActions.sorted {
+            let left = settings.favoriteActionIDs.contains($0.id), right = settings.favoriteActionIDs.contains($1.id)
+            return left != right ? left : counts[$0.name, default: 0] > counts[$1.name, default: 0]
+        }
         HStack(spacing: 10) {
             ForEach(actions.prefix(5)) { action in
                 let selected = model.currentAction?.id == action.id

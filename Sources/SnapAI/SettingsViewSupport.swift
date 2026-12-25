@@ -116,7 +116,6 @@ final class AISettingsUI: ObservableObject {
     @Published var redactionSample: String = PrivacyFilter.defaultSampleText
     @Published var showRoutingDiagnostics: Bool = false
     @Published var showRedactionRules: Bool = false
-    @Published var showContextProfiles: Bool = false
     @Published var hotKeyConflictDestination: HotKeyConflictDetector.Conflict.Target?
     var deferredSaveTask: Task<Void, Never>?
 }

@@ -280,6 +280,7 @@ struct HistoryWindowView: View {
                     Spacer()
                     Button("清零") {
                         settings.actionUsageCounts = [:]
+                        settings.recentActionIDs = []
                         onSettingsCommit()
                     }
                     .buttonStyle(.link)

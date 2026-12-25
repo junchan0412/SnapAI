@@ -3,46 +3,59 @@ import SnapAILogic
 import SwiftUI
 
 struct ConversationLibraryView: View {
-    let settings: AppSettings
+    @ObservedObject var settings: AppSettings
+    var embedded = false
+    @State private var query = ""
+    @State private var archived = false
     let restore: (ConversationSession) -> Void
     @Environment(\.dismiss) private var dismiss
-    @State private var sessions: [ConversationSessionSummary] = []
+    @State private var sessions: [ConversationStore.Item] = []
     @State private var error: String?
     @State private var pendingDeletion: ConversationSessionSummary?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .center) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("已保存会话")
-                        .font(SnapAIUI.Typography.windowTitle)
-                    Text("从本机恢复完整提问与追问记录（不会自动发起网络请求）。")
-                        .font(SnapAIUI.Typography.metaText)
-                        .foregroundStyle(.secondary)
+            if !embedded {
+                HStack(alignment: .center) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("已保存会话")
+                            .font(SnapAIUI.Typography.windowTitle)
+                        Text("从本机恢复完整提问与追问记录（不会自动发起网络请求）。")
+                            .font(SnapAIUI.Typography.metaText)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("完成") { dismiss() }
+                        .keyboardShortcut(.cancelAction)
                 }
-                Spacer()
-                Button("完成") { dismiss() }
-                    .keyboardShortcut(.cancelAction)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 16)
+
+                SnapAIFormDivider(inset: 0)
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 16)
-
-            SnapAIFormDivider(inset: 0)
-
+            HStack {
+                TextField("搜索会话或动作", text: $query).textFieldStyle(.plain)
+                    .padding(8).snapAIGlassField().accessibilityLabel("搜索会话或动作")
+                Picker("会话范围", selection: $archived) {
+                    Text("进行中").tag(false)
+                    Text("已归档").tag(true)
+                }.pickerStyle(.segmented).labelsHidden().frame(width: 160).accessibilityLabel("会话范围")
+            }.padding(embedded ? 4 : 16)
+            let visible = sessions.filter { $0.archived == archived && $0.matches(query) }
             if let error {
                 SnapAITransientNoticeBanner(title: error) { self.error = nil }
                     .padding(.horizontal, 20)
                     .padding(.top, 12)
             }
 
-            if sessions.isEmpty {
+            if visible.isEmpty {
                 VStack(spacing: 10) {
                     Image(systemName: "bubble.left.and.bubble.right")
                         .font(.system(size: 28, weight: .light))
                         .foregroundStyle(.tertiary)
-                    Text("暂无可恢复会话")
+                    Text(query.isEmpty ? (archived ? "暂无归档" : "暂无可恢复会话") : "没有匹配的会话")
                         .font(SnapAIUI.Typography.sectionTitle)
-                    Text("开启完整历史记录后，多轮问答会自动保存在本机。")
+                    Text(query.isEmpty ? "开启完整历史记录后，多轮问答会自动保存在本机。" : "试试其他关键词。")
                         .font(SnapAIUI.Typography.metaText)
                         .foregroundStyle(.secondary)
                 }
@@ -50,7 +63,7 @@ struct ConversationLibraryView: View {
             } else {
                 ScrollView {
                     LazyVStack(spacing: 8) {
-                        ForEach(sessions) { session in
+                        ForEach(visible) { session in
                             sessionRow(session)
                         }
                     }
@@ -58,8 +71,10 @@ struct ConversationLibraryView: View {
                 }
             }
         }
-        .frame(width: 560, height: 440)
-        .background(SnapAIUI.Surface.canvas)
+        .frame(width: embedded ? nil : 640, height: embedded ? 330 : 500)
+        .onReceive(NotificationCenter.default.publisher(for: .conversationLibraryChanged)) { _ in reload() }
+        .onChange(of: settings.historyLimit) { reload() }
+        .onChange(of: settings.historyContentStorage) { reload() }
         .task { reload() }
         .confirmationDialog("删除此会话及其本机图片？",
                             isPresented: Binding(get: { pendingDeletion != nil },
@@ -71,15 +86,16 @@ struct ConversationLibraryView: View {
                         error = "删除失败，请稍后重试。"
                     }
                     pendingDeletion = nil
-                    reload()
+                    NotificationCenter.default.post(name: .conversationLibraryChanged, object: nil)
                 }
             }
             Button("取消", role: .cancel) {}
         }
     }
 
-    private func sessionRow(_ session: ConversationSessionSummary) -> some View {
-        HStack(spacing: 12) {
+    private func sessionRow(_ item: ConversationStore.Item) -> some View {
+        let session = item.summary
+        return HStack(spacing: 12) {
             Image(systemName: session.hasImage ? "photo.on.rectangle" : "text.bubble")
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Color.accentColor)
@@ -107,6 +123,9 @@ struct ConversationLibraryView: View {
 
             Spacer(minLength: 8)
 
+            flag(item, \.pinned, "pin", item.pinned ? "取消置顶" : "置顶")
+            flag(item, \.favorite, "star", item.favorite ? "取消收藏" : "收藏")
+            flag(item, \.archived, "archivebox", item.archived ? "移出归档" : "归档")
             Button("恢复") { open(session) }
                 .buttonStyle(SnapAIPrimaryButtonStyle(compact: true))
 
@@ -123,8 +142,23 @@ struct ConversationLibraryView: View {
         .snapAIGlassCard(radius: 9)
     }
 
+    private func flag(_ item: ConversationStore.Item, _ key: WritableKeyPath<ConversationStore.Item, Bool>,
+                      _ icon: String, _ title: String) -> some View {
+        Button {
+            var copy = item
+            copy[keyPath: key].toggle()
+            do {
+                try settings.persistenceConversationStore.update(copy).get()
+                NotificationCenter.default.post(name: .conversationLibraryChanged, object: nil)
+            } catch { self.error = "无法更新会话，请重试。" }
+        } label: {
+            Image(systemName: icon + (item[keyPath: key] ? ".fill" : ""))
+                .foregroundStyle(item[keyPath: key] ? Color.accentColor : .secondary)
+        }.buttonStyle(.borderless).help(title).accessibilityLabel(title + item.summary.preview)
+    }
+
     private func reload() {
-        switch settings.persistenceConversationStore.list(limit: settings.historyLimit) {
+        switch settings.persistenceConversationStore.library(limit: settings.historyLimit) {
         case .success(let values): sessions = values
         case .failure: error = "读取会话失败，现有记录仍保留。"
         }
@@ -132,7 +166,7 @@ struct ConversationLibraryView: View {
 
     private func open(_ summary: ConversationSessionSummary) {
         switch settings.persistenceConversationStore.load(id: summary.id) {
-        case .success(let session?): restore(session); dismiss()
+        case .success(let session?): restore(session); if !embedded { dismiss() }
         case .success(nil): reload()
         case .failure: error = "恢复失败，请稍后重试。"
         }

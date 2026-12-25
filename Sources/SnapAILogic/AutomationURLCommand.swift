@@ -117,7 +117,8 @@ package enum AutomationSettingsSectionSelection {
             return .actions
         case "history", "histories", "historyrecords", "record", "records", "log", "logs", "历史", "历史记录":
             return .history
-        case "general", "privacy", "context", "contexts", "icloud", "sync", "display", "dock", "typewriter", "redaction", "通用", "隐私", "上下文":
+        case "context", "contexts", "上下文", "上下文中心": return .context
+        case "general", "privacy", "icloud", "sync", "display", "dock", "typewriter", "redaction", "通用", "隐私":
             return .general
         case "permission", "permissions", "permissionscreenrecording", "permissionscreencapture", "permissionaccessibility", "accessibility", "screen", "screenrecording", "screencapture", "launchatlogin", "loginitem", "startup", "权限", "辅助功能", "屏幕录制", "开机启动":
             return .permission
@@ -234,7 +235,7 @@ public enum AutomationURLParseError: LocalizedError, Equatable {
         case .invalidTypewriterSpeed: return "动画速度 speed 支持 off、slow、normal、fast。"
         case .invalidLimit(let name): return "参数 \(name) 需要正整数，例如 12。"
         case .conflictingParameter(let name): return "参数 \(name) 重复或与路径冲突，请只保留一个值。"
-        case .invalidSection: return "设置分区可用 model、provider、actions、history、general、permission。"
+        case .invalidSection: return "设置分区可用 workspace、context、model、provider、actions、history、general、permission。"
         case .invalidToggle: return "开关支持 privacy-preview、redaction、history-metadata、auto-route 和 fallback。例如 snapai://toggle/privacy-preview/on。"
         case .emptyParameter(let key): return "参数 \(key) 不能为空。请填写内容或移除该参数。"
         case .ambiguousOperation: return "每次只能执行一种历史操作。请分别使用 history/export、history/context 或 history/clear。"

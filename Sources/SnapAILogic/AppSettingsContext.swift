@@ -70,15 +70,19 @@ extension AppSettings {
         if let index = contextProfileIndex(named: resolvedName) {
             contextProfiles[index].name = resolvedName
             contextProfiles[index].content = draft.content
+            contextProfiles[index].updatedAt = Date()
+            contextProfiles[index].fromHistory = true
             contextProfiles[index].isEnabled = true
             activeContextProfileID = contextProfiles[index].id
             save()
             return ContextProfileUpsertResult(profile: contextProfiles[index], didUpdate: true)
         }
 
-        let profile = ContextProfile(name: resolvedName,
+        var profile = ContextProfile(name: resolvedName,
                                      content: draft.content,
                                      isEnabled: true)
+        profile.fromHistory = true
+        profile.updatedAt = Date()
         contextProfiles.append(profile)
         activeContextProfileID = profile.id
         save()
