@@ -9,20 +9,20 @@ import os
 /// 2. 同步 API + 内部信号量,调用方(QuickInputModel)在可取消的后台 Task 调用。
 /// 3. 失败保留原因,调用方可重试或继续发送原图。
 package enum SnapAIImageTextRecognition {
-    package struct Result: Equatable, Sendable {
+    package struct Result: Equatable, Sendable, Codable {
         package var text: String
         /// 识别到的平均置信度(0...1),调用方可按阈值决定是否采用。
         package var confidence: Double
     }
 
-    package enum Outcome: Equatable, Sendable {
+    package enum Outcome: Equatable, Sendable, Codable {
         case recognized(Result)
         case noReliableText
         case failed(Failure)
         case cancelled
     }
 
-    package enum Failure: Equatable, Sendable {
+    package enum Failure: Equatable, Sendable, Codable {
         case invalidImage
         case timedOut
         case system(domain: String, code: Int)
@@ -47,7 +47,7 @@ package enum SnapAIImageTextRecognition {
                                       timeout: TimeInterval = defaultTimeout) -> Outcome {
         guard !Task.isCancelled else { return .cancelled }
         guard let source = CGImageSourceCreateWithData(imageData as CFData, nil),
-              let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+              let cgImage = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCache: false] as CFDictionary) else {
             return .failed(.invalidImage)
         }
         return recognizeText(in: cgImage, timeout: timeout)
@@ -66,7 +66,7 @@ package enum SnapAIImageTextRecognition {
 
         let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
         return recognizeText(using: request, timeout: timeout) {
-            try handler.perform([request])
+            try autoreleasepool { try handler.perform([request]) }
         }
     }
 

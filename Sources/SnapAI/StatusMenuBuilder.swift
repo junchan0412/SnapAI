@@ -4,8 +4,7 @@ import SnapAILogic
 /// 状态栏菜单装配：带原生 SF Symbols 图标与清晰分组层级。
 @MainActor
 enum StatusMenuBuilder {
-    static func build(for host: AppDelegate) {
-        let menu = NSMenu()
+    static func populate(_ menu: NSMenu, for host: AppDelegate) {
 
         // 快捷提问与命令面板置顶，最常用操作一键直达
         let workspace = menu.addItem(withTitle: "打开工作台", action: #selector(AppDelegate.openWorkspaceFromMenu(_:)),
@@ -119,8 +118,6 @@ enum StatusMenuBuilder {
 
         let quitItem = menu.addItem(withTitle: "退出 SnapAI", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         quitItem.image = symbol("power")
-
-        host.statusItem.menu = menu
     }
 
     private static func symbol(_ name: String) -> NSImage? {
@@ -188,7 +185,7 @@ enum StatusMenuBuilder {
             item.keyEquivalentModifierMask = host.nsModifierFlags(for: descriptor.modifiers)
         }
 
-        let pin = menu.addItem(withTitle: ResultPinCommand.title(isPinned: host.resultVM.isPinned),
+        let pin = menu.addItem(withTitle: ResultPinCommand.title(isPinned: host.existingResult?.isPinned ?? false),
                                action: #selector(AppDelegate.togglePinResultFromMenu(_:)),
                                keyEquivalent: ResultPinCommand.keyEquivalent)
         pin.target = host

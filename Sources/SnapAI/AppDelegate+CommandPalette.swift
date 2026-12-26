@@ -189,9 +189,9 @@ extension AppDelegate {
             ),
             CommandPaletteItem(
                 id: "settings-window-pin",
-                title: SettingsWindowPinCommand.title(isPinned: windowCoordinator.isSettingsWindowPinned),
-                subtitle: SettingsWindowPinCommand.subtitle(isPinned: windowCoordinator.isSettingsWindowPinned),
-                systemImage: SettingsWindowPinCommand.systemImage(isPinned: windowCoordinator.isSettingsWindowPinned),
+                title: SettingsWindowPinCommand.title(isPinned: existingWindows?.isSettingsWindowPinned ?? false),
+                subtitle: SettingsWindowPinCommand.subtitle(isPinned: existingWindows?.isSettingsWindowPinned ?? false),
+                systemImage: SettingsWindowPinCommand.systemImage(isPinned: existingWindows?.isSettingsWindowPinned ?? false),
                 keywords: SettingsWindowPinCommand.keywords,
                 perform: { [weak self] in self?.toggleSettingsWindowPinnedFromCommandPalette() }
             ),
@@ -524,7 +524,6 @@ extension AppDelegate {
     }
 
     func appendResultCommandPaletteItems(to items: inout [CommandPaletteItem]) {
-        guard resultVM != nil else { return }
         for descriptor in ResultCommandFactory.descriptors(state: resultCommandState) {
             items.append(CommandPaletteItem(
                 id: descriptor.id,
@@ -543,9 +542,9 @@ extension AppDelegate {
     func appendResultPinCommandPaletteItem(to items: inout [CommandPaletteItem]) {
         items.append(CommandPaletteItem(
             id: "result-pin-toggle",
-            title: ResultPinCommand.title(isPinned: resultVM.isPinned),
-            subtitle: ResultPinCommand.subtitle(isPinned: resultVM.isPinned),
-            systemImage: ResultPinCommand.systemImage(isPinned: resultVM.isPinned),
+            title: ResultPinCommand.title(isPinned: existingResult?.isPinned ?? false),
+            subtitle: ResultPinCommand.subtitle(isPinned: existingResult?.isPinned ?? false),
+            systemImage: ResultPinCommand.systemImage(isPinned: existingResult?.isPinned ?? false),
             keywords: ResultPinCommand.keywords,
             shortcutText: ResultPinCommand.shortcutText,
             perform: { [weak self] in

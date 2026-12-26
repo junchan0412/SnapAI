@@ -14,7 +14,7 @@ final class MarkdownPresentationModel: ObservableObject {
     @Published private(set) var result = Result()
 
     private let refreshQueue = DispatchQueue(label: "com.snapai.markdown-presentation",
-                                             qos: .userInitiated)
+                                             qos: .userInitiated, autoreleaseFrequency: .workItem)
     private let build: @Sendable (String) -> MarkdownPresentation
     private var requestedText = ""
     private var pendingText: String?

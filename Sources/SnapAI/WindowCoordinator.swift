@@ -11,6 +11,8 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
     private let onSettingsChange: () -> Void
     private let onPinStateChange: () -> Void
     private let onTryQuickInput: () -> Void
+    var onShowDock: (() -> Void)?
+    var onInstallMainMenu: (() -> Void)?
     var onReopenHistoryEntry: ((HistoryEntry) -> Void)?
     var onResumeConversation: ((ConversationSession) -> Void)?
     var hotKeyFailuresProvider: () -> [String] = { [] }
@@ -78,7 +80,11 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
     }
 
     func showSettings(section: SettingsSection) {
-        NSApp.setActivationPolicy(.regular)
+        if NSApp.activationPolicy() != .regular {
+            NSApp.setActivationPolicy(.regular)
+            onShowDock?()
+            onInstallMainMenu?()
+        }
         settingsNavigation.select(section)
         if let window = settingsWindow {
             if window.contentViewController == nil {
@@ -133,7 +139,11 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
     }
 
     func showOnboarding() {
-        NSApp.setActivationPolicy(.regular)
+        if NSApp.activationPolicy() != .regular {
+            NSApp.setActivationPolicy(.regular)
+            onShowDock?()
+            onInstallMainMenu?()
+        }
         if let window = onboardingWindow {
             if window.contentViewController == nil {
                 window.contentViewController = makeOnboardingContentController()

@@ -176,7 +176,7 @@ private final class WindowLatencyDelegate: NSObject, NSApplicationDelegate {
             if visible && visibleAt == nil { visibleAt = probeStarted }
             var ready = false
             if visible, let quick {
-                if let editor = window.firstResponder as? PlaceholderTextView,
+                if let editor = window.firstResponder as? NSTextView,
                    editor.window === window, editor.isEditable, editor.acceptsFirstResponder,
                    !editor.visibleRect.isEmpty, window.isKeyWindow {
                     if !inserted {
@@ -324,7 +324,7 @@ private final class WindowLatencyDelegate: NSObject, NSApplicationDelegate {
                 "start": "immediately before the real controller.show(); models/controllers and completed fixture are prepared beforehand",
                 "first_window": "new controller and new NSHostingView/NSPanel per sample, same process; OS/framework caches remain warm; not OS cold start",
                 "reused_window": "one excluded first-show warmup then reopen the same controller/window/hosting tree and same completed Markdown",
-                "quick_endpoint": "visible/unoccluded key panel, editable PlaceholderTextView firstResponder; insertText accepted by editor and model, then a subsequent NSWindow didUpdate; final elapsed_ms requires all input evidence plus alphaValue >= 0.99 on two consecutive probes",
+                "quick_endpoint": "visible/unoccluded key panel, editable NSTextView firstResponder; insertText accepted by editor and model, then a subsequent NSWindow didUpdate; final elapsed_ms requires all input evidence plus alphaValue >= 0.99 on two consecutive probes",
                 "result_endpoint": "visible/unoccluded panel; exact rendered heading plus Markdown-only code-copy button have nonempty AX frames fully inside actual scroll viewport, then a subsequent NSWindow didUpdate; final elapsed_ms requires all Markdown evidence plus alphaValue >= 0.99 on two consecutive probes",
                 "intermediate_timestamps": "readiness_candidate_ms is first input/Markdown evidence regardless of fade; interaction_ready_ms additionally waits for a subsequent didUpdate; fully_visible_candidate_ms requires interaction readiness and alphaValue >= 0.99; final elapsed_ms rechecks every condition on the next consecutive probe. Content-update evidence precedes the fade threshold: no extra didUpdate is required after fade completion because AppKit does not guarantee one",
                 "fully_visible_alpha_threshold": 0.99,

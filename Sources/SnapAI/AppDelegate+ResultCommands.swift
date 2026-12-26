@@ -95,15 +95,15 @@ extension AppDelegate {
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         if let selector = menuItem.action,
            let action = resultCommandAction(for: selector) {
-            if resultVM.restoredConversation && (action == .replaceOriginal || action == .appendToDocument) { return false }
             let state = resultCommandState
             menuItem.title = ResultCommandFactory.menuTitle(for: action, in: state)
             menuItem.toolTip = ResultCommandFactory.menuToolTip(for: action, in: state)
+            if existingResult?.restoredConversation == true && (action == .replaceOriginal || action == .appendToDocument) { return false }
             return ResultCommandFactory.isEnabled(action, in: state)
         }
         switch menuItem.action {
         case #selector(togglePinResultFromMenu(_:)):
-            menuItem.title = ResultPinCommand.title(isPinned: resultVM.isPinned)
+            menuItem.title = ResultPinCommand.title(isPinned: existingResult?.isPinned ?? false)
             return true
         case #selector(undoLastWriteBackFromMenu(_:)):
             return lastWriteBackRecord?.isUndoAvailable == true
@@ -113,12 +113,15 @@ extension AppDelegate {
     }
 
     var resultCommandState: ResultCommandState {
-        ResultCommandState(resultText: resultVM.completeText,
-                           diagnosticsText: resultVM.requestDiagnosticText,
-                           isStreaming: resultVM.isGenerating,
-                           sourceText: resultVM.sourceText,
-                           protectsContentExport: resultVM.contentExportProtectionEnabled,
-                           recoveryCode: resultVM.errorRecoveryCode)
+        guard let resultVM = existingResult else {
+            return ResultCommandState(hasResult: false, hasDiagnostics: false, canWriteBack: false, isStreaming: false, hasSourceText: false)
+        }
+        return ResultCommandState(resultText: resultVM.completeText,
+                                  diagnosticsText: resultVM.requestDiagnosticText,
+                                  isStreaming: resultVM.isGenerating,
+                                  sourceText: resultVM.sourceText,
+                                  protectsContentExport: resultVM.contentExportProtectionEnabled,
+                                  recoveryCode: resultVM.errorRecoveryCode)
     }
 
     func resultCommandAction(for selector: Selector) -> ResultCommandAction? {

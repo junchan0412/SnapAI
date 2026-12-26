@@ -69,6 +69,19 @@ enum FloatingPanelPresentation {
 /// 一个无标题栏、可成为 key、可调整大小、点击外部自动关闭的浮动面板。
 final class FloatingPanel: NSPanel {
     fileprivate var presentationID = UUID()
+
+    // 短时间重开复用视图。只清理本次隐藏的内容，保留窗口大小与控制器持有的模型。
+    func releaseContentWhenIdle(after delay: TimeInterval = 8,
+                                canRelease: @escaping @MainActor () -> Bool = { true }) {
+        let id = presentationID
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, self.presentationID == id, !self.isVisible, self.attachedSheet == nil,
+                  canRelease() else { return }
+            self.initialFirstResponder = nil
+            self.contentView = nil
+        }
+    }
+
     init(contentRect: NSRect) {
         super.init(contentRect: contentRect,
                    styleMask: [.nonactivatingPanel, .titled, .fullSizeContentView, .resizable],
@@ -100,7 +113,6 @@ final class FloatingPanel: NSPanel {
 @MainActor
 final class FloatingPanelController: NSObject, NSWindowDelegate {
     private var panel: FloatingPanel?
-    private var hostingView: NSHostingView<ResultView>?
     private let vm: ResultViewModel
     private let settings: AppSettings
     private let onOpenAISettings: () -> Void
@@ -128,7 +140,7 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
                                   onOpenModelCompare: onOpenModelCompare)
 
         let panel: FloatingPanel
-        if let existing = self.panel, let hostingView {
+        if let existing = self.panel, let hostingView = existing.contentView as? NSHostingView<ResultView> {
             // 复用 panel 与 hosting 树,只替换 rootView,避免每次触发都重建 SwiftUI 状态树。
             panel = existing
             hostingView.rootView = rootView
@@ -137,11 +149,10 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
             hosting.safeAreaRegions = []
             let w = max(480, AppSettings.clampedPanelWidth(settings.panelWidth))
             let h = max(480, AppSettings.clampedPanelHeight(settings.panelHeight))
-            panel = FloatingPanel(contentRect: NSRect(x: 0, y: 0, width: w, height: h))
+            panel = self.panel ?? FloatingPanel(contentRect: NSRect(x: 0, y: 0, width: w, height: h))
             panel.contentView = hosting
             panel.delegate = self
             self.panel = panel
-            self.hostingView = hosting
         }
 
         panel.title = "SnapAI · \(vm.action.name)"
@@ -158,6 +169,9 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         removeDismissMonitors()
         FloatingPanelPresentation.dismiss(panel) { [weak self] in
             self?.isDismissing = false
+            self?.panel?.releaseContentWhenIdle { [weak self] in
+                self?.vm.followUp.isEmpty == true && self?.vm.isGenerating == false
+            }
         }
     }
 

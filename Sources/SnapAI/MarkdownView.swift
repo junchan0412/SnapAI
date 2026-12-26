@@ -41,7 +41,11 @@ struct MarkdownView: View, Equatable {
         VStack(spacing: 0) {
             LazyVStack(alignment: .leading, spacing: 10) {
                 ForEach(presentation.blocks.indices, id: \.self) { index in
-                    view(for: presentation.blocks[index], index: index)
+                    // Give the lazy stack one row per block, regardless of the
+                    // conditional structure of the Markdown element inside it.
+                    VStack(alignment: .leading, spacing: 0) {
+                        view(for: presentation.blocks[index], index: index)
+                    }
                 }
                 if let bottomAnchorID, loadedTailText != text {
                     Color.clear.frame(height: 1).id(bottomAnchorID)

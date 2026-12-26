@@ -12,21 +12,40 @@ import SnapAILogic
 /// - 面板编排 → `PanelCoordinator`
 /// coordinator 只持有 weak host,装配结果写回这里的存储属性,不存在双向强引用。
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, NSMenuDelegate {
     let settings: AppSettings
     /// 启动 smoke 上下文:`scripts/run-app-launch-smoke.sh` 注入,正常运行为 nil。
     let launchSmokeDirectory: URL?
     let launchSmokeToken: String?
     var statusItem: NSStatusItem!
-    var resultVM: ResultViewModel!
-    var panelController: FloatingPanelController!
-    var quickInput: QuickInputController!
-    var quickInputModel: QuickInputModel!
-    var commandPalette: CommandPaletteController!
-    var windowCoordinator: WindowCoordinator!
-    var compareWindow: ModelCompareWindowController!
-    /// 提交装配(取词→脱敏预览→隐私确认→启动请求),由 LaunchCoordinator 装配。
-    var submissionPipeline: SubmissionPipeline!
+    // 菜单验证和诊断只读已有状态，避免触发首次装配。
+    private(set) var existingResult: ResultViewModel?
+    private var existingQuickModel: QuickInputModel?
+    private(set) var existingWindows: WindowCoordinator?
+
+    var resultVM: ResultViewModel {
+        if let existingResult { return existingResult }
+        let model = LaunchCoordinator.makeResultModel(host: self)
+        existingResult = model
+        return model
+    }
+    var quickInputModel: QuickInputModel {
+        if let existingQuickModel { return existingQuickModel }
+        let model = LaunchCoordinator.makeQuickModel(host: self)
+        existingQuickModel = model
+        return model
+    }
+    var windowCoordinator: WindowCoordinator {
+        if let existingWindows { return existingWindows }
+        let windows = LaunchCoordinator.makeWindows(host: self)
+        existingWindows = windows
+        return windows
+    }
+    private(set) lazy var panelController = LaunchCoordinator.makeResultPanel(host: self)
+    private(set) lazy var quickInput = QuickInputController(model: quickInputModel)
+    private(set) lazy var commandPalette = LaunchCoordinator.makeCommandPalette(host: self)
+    private(set) lazy var compareWindow = ModelCompareWindowController()
+    private(set) lazy var submissionPipeline = SubmissionPipeline(host: self)
 
     // MARK: - 职责 coordinator(lazy:构造需要 self)
 
@@ -76,7 +95,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     // MARK: - 菜单(装配见 StatusMenuBuilder / MainMenuBuilder,动作见 AppDelegate+MenuActions)
 
     func buildMenu() {
-        StatusMenuBuilder.build(for: self)
+        guard let menu = statusItem?.menu else { return }
+        menuNeedsUpdate(menu)
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        guard menu === statusItem?.menu else { return }
+        menu.removeAllItems()
+        StatusMenuBuilder.populate(menu, for: self)
     }
 
     func menuActionTitle(for name: String) -> String {
@@ -108,16 +134,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func installMainMenu() {
+        guard NSApp.activationPolicy() == .regular else { return }
         MainMenuBuilder.install(for: self)
     }
 
     // MARK: - Dock / 激活策略 / 前台 App
 
     func applyActivationPolicy() {
-        NSApp.setActivationPolicy(windowCoordinator?.hasOpenMainWindow == true ? .regular : .accessory)
+        NSApp.setActivationPolicy(existingWindows?.hasOpenMainWindow == true ? .regular : .accessory)
     }
 
     func applyAppIcon() {
+        guard NSApp.activationPolicy() == .regular else { return }
         NSApp.applicationIconImage = SnapAIAppIconResolver.image(
             style: settings.appIconStyle,
             appearance: settings.appIconAppearance,
@@ -164,11 +192,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func reloadAfterSettingsChange() {
         applyAppIcon()
         registerHotKeys()
-        quickInputModel.actionID = settings.enabledActions.first(where: { $0.id == quickInputModel.actionID })?.id
-            ?? settings.enabledActions.first?.id ?? ""
+        if let model = existingQuickModel {
+            model.actionID = settings.enabledActions.first(where: { $0.id == model.actionID })?.id
+                ?? settings.enabledActions.first?.id ?? ""
+        }
+        applyActivationPolicy()
         buildMenu()
         installMainMenu()
-        applyActivationPolicy()
     }
 
     // MARK: - 面板(编排见 PanelCoordinator,触发装配见 AppDelegate+Submission)

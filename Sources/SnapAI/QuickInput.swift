@@ -1,4 +1,5 @@
 import AppKit
+import ImageIO
 import UniformTypeIdentifiers
 import SwiftUI
 import SnapAILogic
@@ -23,7 +24,7 @@ final class QuickInputModel: ObservableObject {
     private var sendFeedbackWork: DispatchWorkItem?
     private var transientWork: DispatchWorkItem?
     private var imageRecognitionTask: Task<Void, Never>?
-    private let recognizeText: @Sendable (Data) -> SnapAIImageTextRecognition.Outcome
+    private let recognizeText: @Sendable (Data) async -> SnapAIImageTextRecognition.Outcome
 
     var imageData: Data? { imageInput.imageData }
     var imageMimeType: String { imageInput.mimeType }
@@ -46,8 +47,8 @@ final class QuickInputModel: ObservableObject {
     }
 
     init(settings: AppSettings,
-         recognizeText: @escaping @Sendable (Data) -> SnapAIImageTextRecognition.Outcome = {
-             SnapAIImageTextRecognition.recognizeText(in: $0)
+         recognizeText: @escaping @Sendable (Data) async -> SnapAIImageTextRecognition.Outcome = {
+             await ImageRecognitionWorker.recognize($0)
          }) {
         self.settings = settings
         self.recognizeText = recognizeText
@@ -139,7 +140,7 @@ final class QuickInputModel: ObservableObject {
         picker.allowedContentTypes = [.png, .jpeg, .heic, .tiff, .webP, .gif]
         picker.allowsMultipleSelection = false
         guard picker.runModal() == .OK, let url = picker.url else { return }
-        guard let image = NSImage(contentsOf: url), let payload = image.snapAIOptimizedData() else {
+        guard let payload = SnapAIImagePayload.load(from: url) else {
             showTransientStatus("图片无法读取或过大，请换一张图片。", autoDismiss: 4)
             return
         }
@@ -203,7 +204,7 @@ final class QuickInputModel: ObservableObject {
         let recognizeText = recognizeText
         imageRecognitionTask = Task.detached(priority: .userInitiated) { [weak self] in
             guard !Task.isCancelled else { return }
-            let recognized = recognizeText(data)
+            let recognized = await recognizeText(data)
             guard !Task.isCancelled else { return }
             await MainActor.run { [weak self] in
                 guard let self,
@@ -219,7 +220,6 @@ final class QuickInputModel: ObservableObject {
 @MainActor
 final class QuickInputController: NSObject, NSWindowDelegate {
     private var panel: FloatingPanel?
-    private var hostingView: NSHostingView<QuickInputView>?
     let model: QuickInputModel
     private let captureQueue = DispatchQueue(label: "com.snapai.screen-capture", qos: .userInitiated)
     /// 记忆上次面板位置,避免每次都强制居中打断用户习惯的位置。
@@ -237,19 +237,18 @@ final class QuickInputController: NSObject, NSWindowDelegate {
                                   onHeightChange: { [weak self] height in self?.fitContent(height) })
         let panel: FloatingPanel
         let hosting: NSHostingView<QuickInputView>
-        if let existing = self.panel, let existingHosting = hostingView {
+        if let existing = self.panel, let existingHosting = existing.contentView as? NSHostingView<QuickInputView> {
             panel = existing
             hosting = existingHosting
             hosting.rootView = view
         } else {
             hosting = NSHostingView(rootView: view)
             hosting.safeAreaRegions = []
-            panel = FloatingPanel(contentRect: NSRect(x: 0, y: 0, width: 560, height: 140))
+            panel = self.panel ?? FloatingPanel(contentRect: NSRect(x: 0, y: 0, width: 560, height: 140))
             panel.contentView = hosting
             panel.minSize = NSSize(width: 500, height: 124)
             panel.delegate = self
             self.panel = panel
-            self.hostingView = hosting
         }
         hosting.layoutSubtreeIfNeeded()
         let fittingSize = hosting.fittingSize
@@ -288,7 +287,12 @@ final class QuickInputController: NSObject, NSWindowDelegate {
 
     func hide() {
         removeEscMonitor()
-        FloatingPanelPresentation.dismiss(panel)
+        FloatingPanelPresentation.dismiss(panel) { [weak self] in
+            self?.panel?.releaseContentWhenIdle { [weak self] in
+                guard let model = self?.model else { return true }
+                return model.text.isEmpty && model.imageData == nil && !model.isCapturing && !model.isCropping
+            }
+        }
     }
 
     /// #3 截图:隐藏所有窗口 → 等300ms → 后台运行 screencapture → 重新显示
@@ -347,14 +351,13 @@ final class QuickInputController: NSObject, NSWindowDelegate {
                 }
                 let data: Data
                 do {
-                    data = try Data(contentsOf: tmpURL)
+                    data = try Data(contentsOf: tmpURL, options: .mappedIfSafe)
                 } catch {
                     throw ScreenCaptureFailureDiagnostic(reason: .unreadableOutput,
                                                          permissionGranted: true,
                                                          output: output)
                 }
-                guard let image = NSImage(data: data),
-                      let payload = image.snapAIOptimizedData() else {
+                guard let payload = SnapAIImagePayload.load(from: data) else {
                     throw ScreenCaptureFailureDiagnostic(reason: Self.imagePayloadFailureReason(data: data),
                                                          permissionGranted: true,
                                                          output: output)
@@ -448,12 +451,48 @@ final class QuickInputController: NSObject, NSWindowDelegate {
 struct SnapAIImagePayload {
     var data: Data
     var mimeType: String
+
+    static let pixelLimit = 1600
+    static let byteLimit = 2_500_000
+
+    static func load(from url: URL) -> Self? {
+        optimized(CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary))
+    }
+
+    static func load(from data: Data) -> Self? {
+        optimized(CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary))
+    }
+
+    // 对大图先做整数倍降采样，保留至少 1600 像素供最终缩放。
+    // 需要旋转、镜像，或解码器忽略采样参数时，改用带方向变换的缩略图。
+    private static func optimized(_ source: CGImageSource?) -> Self? {
+        guard let source, CGImageSourceGetCount(source) > 0 else { return nil }
+        let index = CGImageSourceGetPrimaryImageIndex(source)
+        if let info = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any],
+           (info[kCGImagePropertyOrientation] as? Int ?? 1) == 1,
+           let width = info[kCGImagePropertyPixelWidth] as? Int,
+           let height = info[kCGImagePropertyPixelHeight] as? Int,
+           let factor = [8, 4, 2].first(where: { max(width, height) >= pixelLimit * $0 }),
+           let reduced = CGImageSourceCreateImageAtIndex(source, index, [kCGImageSourceSubsampleFactor: factor,
+                                                                        kCGImageSourceShouldCache: false] as CFDictionary),
+           max(reduced.width, reduced.height) <= pixelLimit * 2 {
+            return NSImage(cgImage: reduced, size: NSSize(width: reduced.width, height: reduced.height)).snapAIOptimizedData()
+        }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: pixelLimit,
+            kCGImageSourceShouldCacheImmediately: true
+        ]
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, index, options as CFDictionary) else { return nil }
+        return NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height)).snapAIOptimizedData()
+    }
 }
 
 extension NSImage {
     /// 转换为适合 API 上传的图片数据,限制像素和字节数,避免请求体过大。
-    func snapAIOptimizedData(maxPixel: CGFloat = 1600,
-                             maxBytes: Int = 2_500_000,
+    func snapAIOptimizedData(maxPixel: CGFloat = CGFloat(SnapAIImagePayload.pixelLimit),
+                             maxBytes: Int = SnapAIImagePayload.byteLimit,
                              maxEncodedBytes: Int = AIClient.maxEncodedImagePayloadBytes) -> SnapAIImagePayload? {
         for pixelLimit in [maxPixel, 1200, 900, 640] {
             let candidate: SnapAIImagePayload? = autoreleasepool {

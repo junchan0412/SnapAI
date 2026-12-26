@@ -3,6 +3,7 @@ import AppKit
 
 // 启动耗时打点:必须是 main 的第一条语句,之后的 dyld/全局初始化都不再计入。
 LaunchTiming.markMainEntry()
+if ImageRecognitionWorker.isWorker { exit(ImageRecognitionWorker.run()) }
 
 let arguments = ProcessInfo.processInfo.arguments
 let environment = ProcessInfo.processInfo.environment

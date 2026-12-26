@@ -2,17 +2,15 @@
 
 SnapAI 是一款原生 macOS 菜单栏 AI 助手。选中文字就能翻译、润色、总结或解释代码，也可以在工作台写问题、附加图片，或接着上次的对话继续。
 
-[下载 SnapAI 4.2.0（Apple Silicon）](https://github.com/junchan0412/SnapAI/releases/download/v4.2.0/SnapAI-v4.2.0.zip) · [发布说明](docs/releases/RELEASE_NOTES_4.2.0.md) · [文档索引](docs/README.md)
+[下载 SnapAI 4.3.0（Apple Silicon）](https://github.com/junchan0412/SnapAI/releases/download/v4.3.0/SnapAI-v4.3.0.zip) · [发布说明](docs/releases/RELEASE_NOTES_4.3.0.md) · [文档索引](docs/README.md)
 
 ![工作台的提问区、常用动作和最近记录](docs/screenshots/snapai-workspace-light.png)
 
-## 当前版本 4.2.0
+## 当前版本 4.3.0
 
-- 翻译动作支持 Apple 翻译、微软翻译、谷歌翻译和 AI 翻译，可在结果窗口切换引擎并重译。
-
-- 「AI 服务商 → 连接配置」可直接选择 Claude Code、Codex 桌面端、Codex CLI 等 User-Agent 预设，也可手动编辑。
-- 连通性菜单优先显示已启用模型，模型目录在每个系列内将已启用模型置顶。
-- 「通用与隐私 → 模式与外观」新增「珍珠」和「轨道」两款白底图标。
+- 菜单栏启动时按需加载窗口与请求组件。浮窗隐藏后短时间内可直接复用，持续隐藏时释放不再使用的视图，保留草稿与回答。
+- 导入大图和截图时先降低解码尺寸，保留原有的上传尺寸和字节限制。本机 OCR 使用独立进程，识别完成后释放模型缓存。详见[内存实测](docs/baselines/RUNTIME_MEMORY_BASELINE.md)。
+- 修改动作名称或快捷键后，主菜单和状态栏菜单同步刷新。
 
 ## 翻译引擎
 

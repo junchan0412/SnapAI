@@ -6,7 +6,7 @@ import SnapAILogic
 /// 约束(与 SubmissionPipeline 一致):
 /// - 只持有 weak host,装配结果写回 AppDelegate 既有存储属性,不产生
 ///   AppDelegate ⇄ coordinator 的强引用环;
-/// - 不新增行为,装配顺序与搬出前逐行一致。
+/// - 启动时保留系统集成，窗口和请求相关对象在首次使用时装配。
 @MainActor
 final class LaunchCoordinator {
     private weak var host: AppDelegate?
@@ -30,14 +30,41 @@ final class LaunchCoordinator {
         guard let host else { return }
 
         host.applyActivationPolicy()
-        host.applyAppIcon()
         installAppearanceObserver()
         installFrontmostAppObserver()
+        Self.installStatusItem(for: host)
         if host.launchSmokeDirectory == nil {
             host.installAutomationURLHandler()
             iCloudSync.shared.pullIfNeeded(into: host.settings)
+            host.installServicesProvider()
+            host.registerHotKeys()
+            iCloudSync.shared.startListening(into: host.settings) { [weak host] in
+                host?.reloadAfterSettingsChange()
+            }
         }
-        host.windowCoordinator = WindowCoordinator(
+        host.buildMenu()
+        if completeLaunchSmokeIfNeeded() { return }
+
+        // 无需跨应用取词的用户可以跳过授权，重新启动时不再反复提示。
+        if !host.settings.onboardingDone {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak host] in
+                host?.showOnboarding()
+            }
+        }
+    }
+
+    static func installStatusItem(for host: AppDelegate) {
+        guard host.statusItem == nil else { return }
+        host.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        host.statusItem.button?.image = host.statusBarImage()
+        host.statusItem.button?.imageScaling = .scaleProportionallyDown
+        let menu = NSMenu()
+        menu.delegate = host
+        host.statusItem.menu = menu
+    }
+
+    static func makeWindows(host: AppDelegate) -> WindowCoordinator {
+        let windows = WindowCoordinator(
             settings: host.settings,
             onSettingsChange: { [weak host] in
                 host?.reloadAfterSettingsChange()
@@ -49,10 +76,12 @@ final class LaunchCoordinator {
                 host?.toggleQuickInput()
             }
         )
-        host.windowCoordinator.onReopenHistoryEntry = { [weak host] entry in
+        windows.onShowDock = { [weak host] in host?.applyAppIcon() }
+        windows.onInstallMainMenu = { [weak host] in host?.installMainMenu() }
+        windows.onReopenHistoryEntry = { [weak host] entry in
             host?.reopenHistoryEntry(entry)
         }
-        host.windowCoordinator.onResumeConversation = { [weak host] session in
+        windows.onResumeConversation = { [weak host] session in
             guard let host, !host.resultVM.isGenerating else { return }
             host.previousApp = nil
             host.previousSelectionSnapshot = nil
@@ -60,83 +89,20 @@ final class LaunchCoordinator {
             host.resultVM.restoreConversation(session)
             host.panelController.show()
         }
-        host.windowCoordinator.hotKeyFailuresProvider = { [weak host] in
+        windows.hotKeyFailuresProvider = { [weak host] in
             host?.hotKeyRegistrationFailures ?? []
         }
-        host.windowCoordinator.textCaptureStatusProvider = { [weak host] in
+        windows.textCaptureStatusProvider = { [weak host] in
             host?.currentTextCaptureStatusSummary() ?? "none"
         }
-        host.windowCoordinator.writeBackStatusProvider = { [weak host] in
+        windows.writeBackStatusProvider = { [weak host] in
             host?.currentWriteBackStatusSummary() ?? "none"
         }
-        host.windowCoordinator.recentAIRequestStatusProvider = { [weak host] in
-            host?.resultVM?.requestHealthStatusText ?? "none"
+        windows.recentAIRequestStatusProvider = { [weak host] in
+            host?.existingResult?.requestHealthStatusText ?? "none"
         }
 
-        host.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        if let button = host.statusItem.button {
-            button.image = host.statusBarImage()
-        }
-
-        assembleResultPipeline(host: host)
-        assemblePanels(host: host)
-
-        if host.launchSmokeDirectory == nil {
-            host.installServicesProvider()
-            host.registerHotKeys()
-        }
-        host.buildMenu()
-        host.installMainMenu()
-
-        if completeLaunchSmokeIfNeeded() { return }
-
-        // iCloud 同步监听(#9)。远端配置变化后刷新菜单与快捷键。
-        iCloudSync.shared.startListening(into: host.settings) { [weak host] in
-            host?.reloadAfterSettingsChange()
-        }
-
-        // 无需跨应用取词的用户可以跳过授权，重新启动时不再反复提示。
-        if !host.settings.onboardingDone {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak host] in
-                host?.showOnboarding()
-            }
-        }
-    }
-
-    /// 结果面板与提交装配:取词结果 → 面板展示的接线。
-    private func assembleResultPipeline(host: AppDelegate) {
-        host.resultVM = ResultViewModel(settings: host.settings)
-        host.resultVM.onReplace = { [weak host] original, replacement in
-            host?.replaceSelection(original: original, with: replacement)
-        }
-        host.resultVM.onAppend = { [weak host] text in host?.appendSelection(with: text) }   // #8
-        host.submissionPipeline = SubmissionPipeline(host: host)
-        host.resultVM.prepareFollowUpSubmission = { [weak host] text, action, messageBuilder in
-            host?.submissionPipeline.prepareTextForSubmission(text,
-                                                              action: action,
-                                                              messageBuilder: messageBuilder)
-        }
-        host.resultVM.prepareSourceSubmission = { [weak host] text, action, messageBuilder in
-            host?.submissionPipeline.prepareTextForSubmission(text,
-                                                              action: action,
-                                                              messageBuilder: messageBuilder)
-        }
-        host.panelController = FloatingPanelController(
-            vm: host.resultVM,
-            onOpenAISettings: { [weak host] in
-                host?.showSettings(section: .model)
-            },
-            onOpenModelCompare: { [weak host] in
-                host?.openModelCompare()
-            }
-        )
-    }
-
-    /// 快捷提问、命令面板与双模型对照窗口的装配。
-    private func assemblePanels(host: AppDelegate) {
-        host.quickInputModel = QuickInputModel(settings: host.settings)
-        host.quickInputModel.actionID = host.settings.enabledActions.first?.id ?? ""
-        let workspace = host.windowCoordinator.workspaceInput.model
+        let workspace = windows.workspaceInput.model
         workspace.onSubmit = { [weak host, weak workspace] text, action, data, mime in
             guard let host, let workspace else { return false }
             guard !host.resultVM.isGenerating else {
@@ -151,7 +117,45 @@ final class LaunchCoordinator {
                                       retainedImageData: workspace.imageData,
                                       retainedImageMimeType: workspace.imageMimeType, fromWorkspace: true)
         }
-        host.quickInputModel.onSubmit = { [weak host] text, action, imageData, imageMimeType in
+        return windows
+    }
+
+    /// 结果面板与提交装配:取词结果 → 面板展示的接线。
+    static func makeResultModel(host: AppDelegate) -> ResultViewModel {
+        let model = ResultViewModel(settings: host.settings)
+        model.onReplace = { [weak host] original, replacement in
+            host?.replaceSelection(original: original, with: replacement)
+        }
+        model.onAppend = { [weak host] text in host?.appendSelection(with: text) }   // #8
+        model.prepareFollowUpSubmission = { [weak host] text, action, messageBuilder in
+            host?.submissionPipeline.prepareTextForSubmission(text,
+                                                              action: action,
+                                                              messageBuilder: messageBuilder)
+        }
+        model.prepareSourceSubmission = { [weak host] text, action, messageBuilder in
+            host?.submissionPipeline.prepareTextForSubmission(text,
+                                                              action: action,
+                                                              messageBuilder: messageBuilder)
+        }
+        return model
+    }
+
+    static func makeResultPanel(host: AppDelegate) -> FloatingPanelController {
+        FloatingPanelController(
+            vm: host.resultVM,
+            onOpenAISettings: { [weak host] in
+                host?.showSettings(section: .model)
+            },
+            onOpenModelCompare: { [weak host] in
+                host?.openModelCompare()
+            }
+        )
+    }
+
+    static func makeQuickModel(host: AppDelegate) -> QuickInputModel {
+        let model = QuickInputModel(settings: host.settings)
+        model.actionID = host.settings.enabledActions.first?.id ?? ""
+        model.onSubmit = { [weak host] text, action, imageData, imageMimeType in
             host?.runQuickInput(text: text,
                                 action: action,
                                 imageData: imageData,
@@ -159,13 +163,15 @@ final class LaunchCoordinator {
                                 retainedImageData: host?.quickInputModel.imageData,
                                 retainedImageMimeType: host?.quickInputModel.imageMimeType ?? imageMimeType) ?? false
         }
-        host.quickInput = QuickInputController(model: host.quickInputModel)
-        host.commandPalette = CommandPaletteController(searchHistory: { [weak host] criteria in
+        return model
+    }
+
+    static func makeCommandPalette(host: AppDelegate) -> CommandPaletteController {
+        CommandPaletteController(searchHistory: { [weak host] criteria in
             host?.windowCoordinator.showHistory(matching: criteria)
         }) { [weak host] in
             host?.commandPaletteItems() ?? []
         }
-        host.compareWindow = ModelCompareWindowController()
     }
 
     private func completeLaunchSmokeIfNeeded() -> Bool {

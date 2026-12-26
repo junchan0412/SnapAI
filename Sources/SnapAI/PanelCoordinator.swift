@@ -42,7 +42,7 @@ final class PanelCoordinator {
 
     func openModelCompare() {
         guard let host else { return }
-        guard let resultVM = host.resultVM else { return }
+        let resultVM = host.resultVM
         guard !resultVM.action.usesTranslator else {
             resultVM.showTransientNotice("请先切换到 AI 翻译，再使用双模型对照。")
             return

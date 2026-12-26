@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import ImageIO
 @testable import SnapAILogic
 import os
 
@@ -35,6 +36,45 @@ func runQuickInputOCRRuntimeTests() async -> [String] {
         return ["Quick input OCR: cannot encode image fixture"]
     }
 
+    check(SnapAIImagePayload.load(from: Data([1, 2, 3])) == nil, "invalid encoded image is rejected")
+    func dimensions(_ payload: SnapAIImagePayload?) -> CGSize? {
+        guard let payload, let decoded = NSBitmapImageRep(data: payload.data) else { return nil }
+        return CGSize(width: decoded.pixelsWide, height: decoded.pixelsHigh)
+    }
+    check(dimensions(SnapAIImagePayload.load(from: payload.data)) == CGSize(width: 100, height: 100),
+          "small screenshots are not upscaled")
+    let encoded = NSMutableData()
+    guard let large = CGContext(data: nil, width: 3200, height: 1600, bitsPerComponent: 8, bytesPerRow: 0,
+                                 space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue),
+          let source = large.makeImage(),
+          let destination = CGImageDestinationCreateWithData(encoded, "public.jpeg" as CFString, 1, nil) else {
+        return failures + ["cannot prepare oriented image"]
+    }
+    CGImageDestinationAddImage(destination, source, [kCGImagePropertyOrientation: 6] as CFDictionary)
+    guard CGImageDestinationFinalize(destination) else { return failures + ["cannot encode oriented image"] }
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".jpg")
+    defer { try? FileManager.default.removeItem(at: url) }
+    do { try (encoded as Data).write(to: url) } catch { return failures + ["cannot save oriented image"] }
+    for resized in [SnapAIImagePayload.load(from: url), SnapAIImagePayload.load(from: encoded as Data)] {
+        check(dimensions(resized) == CGSize(width: 800, height: 1600), "large images respect orientation and size limit")
+    }
+    if let png = NSBitmapImageRep(cgImage: source).representation(using: .png, properties: [:]) {
+        check(dimensions(SnapAIImagePayload.load(from: png)) == CGSize(width: 1600, height: 800),
+              "downsampled screenshots retain aspect ratio and upload resolution")
+    } else {
+        failures.append("cannot encode large screenshot")
+    }
+
+    let invalid = Data(repeating: 0, count: SnapAIImagePayload.byteLimit)
+    let rejected = await ImageRecognitionWorker.recognize(invalid)
+    check(rejected == .failed(.invalidImage), "worker drains a full-size pipe and reports invalid input")
+    let timedOut = await ImageRecognitionWorker.recognize(invalid, timeout: 0.001)
+    check(timedOut == .failed(.timedOut), "timeout stops the worker during input transfer")
+    let pending = Task { await ImageRecognitionWorker.recognize(invalid) }
+    pending.cancel()
+    let cancelled = await pending.value
+    check(cancelled == .cancelled, "worker respects cancellation before launch")
+
     for operation in ["remove", "replace", "crop", "release", "hide"] {
         let state = OSAllocatedUnfairLock(initialState: (calls: 0, cancelled: false, finished: false, release: false))
         var model: QuickInputModel? = QuickInputModel(settings: settings, recognizeText: { _ in
@@ -42,7 +82,7 @@ func runQuickInputOCRRuntimeTests() async -> [String] {
             if call > 1 { return .recognized(.init(text: "Current image recognized text", confidence: 1)) }
             let deadline = Date().addingTimeInterval(5)
             while !Task.isCancelled, !state.withLock({ $0.release }), Date() < deadline {
-                Thread.sleep(forTimeInterval: 0.005)
+                try? await Task.sleep(for: .milliseconds(5))
             }
             state.withLock { $0.cancelled = Task.isCancelled; $0.finished = true }
             return .recognized(.init(text: "Previous image recognized text", confidence: 1))

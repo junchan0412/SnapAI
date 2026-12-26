@@ -71,7 +71,6 @@ final class CommandPaletteModel: ObservableObject {
 @MainActor
 final class CommandPaletteController: NSObject, NSWindowDelegate {
     private var panel: FloatingPanel?
-    private var hostingView: NSHostingView<CommandPaletteView>?
     private let itemProvider: () -> [CommandPaletteItem]
     private let searchHistory: (HistoryFilterCriteria) -> Void
     private let model = CommandPaletteModel()
@@ -92,18 +91,17 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
                                       onSearchHistory: { [weak self] in self?.openHistory() },
                                       onRun: { [weak self] item in self?.run(item) })
         let panel: FloatingPanel
-        if let existing = self.panel, let hostingView {
+        if let existing = self.panel, let hostingView = existing.contentView as? NSHostingView<CommandPaletteView> {
             panel = existing
             hostingView.rootView = view
         } else {
             let hosting = NSHostingView(rootView: view)
             hosting.safeAreaRegions = []
-            panel = FloatingPanel(contentRect: NSRect(x: 0, y: 0, width: 580, height: 420))
+            panel = self.panel ?? FloatingPanel(contentRect: NSRect(x: 0, y: 0, width: 580, height: 420))
             panel.minSize = NSSize(width: 500, height: 340)
             panel.contentView = hosting
             panel.delegate = self
             self.panel = panel
-            self.hostingView = hosting
         }
         panel.title = "SnapAI 命令面板"
         panel.center()
@@ -111,7 +109,7 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
         NSApp.activate(ignoringOtherApps: true)
         installKeyMonitor()
         DispatchQueue.main.async { [weak self] in
-            guard let hosting = self?.hostingView else { return }
+            guard let hosting = self?.panel?.contentView else { return }
             if let textField = hosting.firstSubview(ofType: NSTextField.self) {
                 hosting.window?.makeFirstResponder(textField)
             }
@@ -132,7 +130,9 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
     func hide() {
         removeKeyMonitor()
         model.replaceItems([])
-        FloatingPanelPresentation.dismiss(panel)
+        FloatingPanelPresentation.dismiss(panel) { [weak self] in
+            self?.panel?.releaseContentWhenIdle()
+        }
     }
 
     func windowDidResignKey(_ notification: Notification) {

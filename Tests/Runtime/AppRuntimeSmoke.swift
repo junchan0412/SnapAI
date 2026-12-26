@@ -28,7 +28,9 @@ private final class AppRuntimeSmokeDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
+        NSRunningApplication.current.activate(options: [])
         Task { @MainActor in
+            testMenuRefreshBeforeFirstRequest()
             await testReplacingActiveRequest()
             await testReplacingDrainingRequest()
             await testCompletedGenerationPresentation()
@@ -292,6 +294,39 @@ private final class AppRuntimeSmokeDelegate: NSObject, NSApplicationDelegate {
         check(persisted?.actionUsageCounts[action().name] == 1, "usage still persists when history is disabled")
     }
 
+    private func testMenuRefreshBeforeFirstRequest() {
+        let settings = settings("lazy-menu")
+        let host = AppDelegate(settings: settings, launchSmokeDirectory: fixtureRoot, launchSmokeToken: "fixture")
+        let oldMain = NSApp.mainMenu
+        let oldWindows = NSApp.windowsMenu
+        LaunchCoordinator.installStatusItem(for: host)
+        defer {
+            NSStatusBar.system.removeStatusItem(host.statusItem)
+            NSApp.mainMenu = oldMain
+            NSApp.windowsMenu = oldWindows
+        }
+        host.buildMenu()
+        host.installMainMenu()
+        let original = settings.actions[0].name
+        func operationMenu() -> NSMenu? { NSApp.mainMenu?.items.compactMap(\.submenu).first { $0.title == "操作" } }
+        check(operationMenu()?.item(withTitle: original) != nil, "first main menu includes the configured action")
+        settings.actions[0].name = "Updated action"
+        settings.actions[0].hotKey = .translateDefault
+        host.buildMenu()
+        host.installMainMenu()
+        for (name, menu) in [("status", host.statusItem.menu), ("main", operationMenu())] {
+            let item = menu?.item(withTitle: "Updated action")
+            check(item?.keyEquivalent == HotKeyCombo.translateDefault.keyEquivalent &&
+                  item?.keyEquivalentModifierMask == HotKeyCombo.translateDefault.nsModifierFlags &&
+                  menu?.item(withTitle: original) == nil, "\(name) menu reflects updated action and shortcut")
+        }
+        let copy = NSMenuItem(title: "Copy", action: #selector(AppDelegate.copyResultFromMenu(_:)), keyEquivalent: "")
+        check(!host.validateMenuItem(copy), "copy is disabled before first result")
+        _ = host.commandPaletteItems()
+        check(host.existingResult == nil && host.existingWindows == nil, "menu queries leave result and workspace unloaded")
+        check(host.resultVM === host.resultVM && host.existingResult != nil, "first use creates one result model")
+    }
+
     private func testPanelPresentationRace() async {
         let panel = FloatingPanel(contentRect: NSRect(x: 120, y: 120, width: 500, height: 500))
         defer { panel.orderOut(nil) }
@@ -304,6 +339,19 @@ private final class AppRuntimeSmokeDelegate: NSObject, NSApplicationDelegate {
         if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             check(staleCompletions == 0, "superseded animated dismissal does not call its completion")
         }
+        let view = NSView()
+        panel.contentView = view
+        FloatingPanelPresentation.dismiss(panel, animated: false)
+        panel.releaseContentWhenIdle(after: 0)
+        FloatingPanelPresentation.present(panel, animated: false)
+        FloatingPanelPresentation.dismiss(panel, animated: false)
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        check(panel.contentView === view, "old cleanup cannot discard a later presentation")
+        panel.releaseContentWhenIdle(after: 0) { false }
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        check(panel.contentView === view, "protected draft survives idle cleanup")
+        panel.releaseContentWhenIdle(after: 0)
+        await waitUntil("hidden panel releases the hosting view") { panel.contentView !== view }
     }
 
     private func testHistoryNavigation() async {
@@ -793,6 +841,7 @@ private final class AppRuntimeSmokeDelegate: NSObject, NSApplicationDelegate {
 @main
 struct AppRuntimeSmokeMain {
     @MainActor static func main() {
+        if ImageRecognitionWorker.isWorker { exit(ImageRecognitionWorker.run()) }
         let arguments = ProcessInfo.processInfo.arguments
         guard ProcessInfo.processInfo.environment["SNAPAI_LOGIC_TESTS"] == "1",
               Bundle.main.bundleIdentifier == "com.snapai.runtime-tests",

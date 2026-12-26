@@ -238,7 +238,6 @@ func runAutomationActionRuntimeTests() async -> [String] {
 
     settings.redactionEnabled = true
     let host = AppDelegate(settings: settings, launchSmokeDirectory: root, launchSmokeToken: "fixture")
-    host.submissionPipeline = SubmissionPipeline(host: host)
     let sensitive = "联系 analyst@example.invalid"
     let previousSystemPrompt = settings.systemPrompt
     settings.systemPrompt = "系统 system@example.invalid"

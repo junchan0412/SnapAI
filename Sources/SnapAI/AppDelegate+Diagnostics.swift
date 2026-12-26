@@ -45,7 +45,7 @@ extension AppDelegate {
             hotKeyFailures: hotKeyRegistrationFailures,
             textCaptureStatus: currentTextCaptureStatusSummary() ?? "none",
             writeBackStatus: currentWriteBackStatusSummary() ?? "none",
-            recentAIRequestStatus: resultVM?.requestHealthStatusText ?? "none",
+            recentAIRequestStatus: existingResult?.requestHealthStatusText ?? "none",
             installLogStatus: UpdateChecker.latestInstallLogStatus().permissionHealthStatus,
             includeSigningSummary: includeSigningSummary
         )

@@ -119,9 +119,6 @@ extension AppDelegate {
                              text: String,
                              model: ActionWorkflow.Model? = nil,
                              timeout: TimeInterval = 120) async throws -> String {
-        guard submissionPipeline != nil else {
-            throw SnapAIIntentError.appUnavailable("SnapAI 尚未完成启动，请稍后重试。")
-        }
         guard var action = actionForAutomation(query: actionQuery) else {
             throw SnapAIIntentError.actionUnavailable
         }
