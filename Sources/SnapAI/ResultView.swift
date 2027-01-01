@@ -8,6 +8,7 @@ struct ResultView: View {
     var onClose: () -> Void
     var onOpenAISettings: () -> Void = {}
     var onOpenModelCompare: (() -> Void)? = nil
+    var onResetSize: () -> Void = {}
 
     @State private var showTaskMemory = false
     @State private var showConversationLibrary = false
@@ -18,12 +19,20 @@ struct ResultView: View {
     init(vm: ResultViewModel,
          onClose: @escaping () -> Void,
          onOpenAISettings: @escaping () -> Void = {},
-         onOpenModelCompare: (() -> Void)? = nil) {
+         onOpenModelCompare: (() -> Void)? = nil,
+         onResetSize: @escaping () -> Void = {}) {
         self.vm = vm
         self.settings = vm.settings
         self.onClose = onClose
         self.onOpenAISettings = onOpenAISettings
         self.onOpenModelCompare = onOpenModelCompare
+        self.onResetSize = onResetSize
+    }
+
+    private var selectedProviderName: String? {
+        vm.selectedRequestModel.flatMap { selection in
+            settings.providers.first { $0.id == selection.providerID }?.name
+        }
     }
 
     private var inlineThreadSnapshot: (priorTurns: [ConversationMessage], activeFollowUp: String?) {
@@ -49,8 +58,9 @@ struct ResultView: View {
                 ResultWorkspaceHeader(
                     action: vm.action,
                     actions: settings.enabledActions,
-                    modelName: vm.activeModelName.isEmpty ? settings.model : vm.activeModelName,
-                    providerName: vm.activeProviderName.isEmpty ? (settings.activeProvider?.name ?? "") : vm.activeProviderName,
+                    modelName: vm.selectedRequestModel?.modelName ?? (vm.activeModelName.isEmpty ? settings.model : vm.activeModelName),
+                    providerName: selectedProviderName ?? (vm.activeProviderName.isEmpty ? (settings.activeProvider?.name ?? "") : vm.activeProviderName),
+                    providerID: vm.selectedRequestModel?.providerID ?? (vm.activeRequestProviderID.isEmpty ? settings.activeProviderID : vm.activeRequestProviderID),
                     switchableModels: settings.switchableEntries,
                     isStreaming: vm.isGenerating,
                     isPresenting: vm.isPresenting,
@@ -62,14 +72,30 @@ struct ResultView: View {
                     onSwitchModel: { providerID, model in
                         settings.activate(providerID: providerID, model: model, recordManualPreference: true)
                         if !vm.sourceText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || vm.hasSourceImage {
-                            vm.regenerate()
+                            vm.regenerate(providerID: providerID, modelName: model)
                         }
                     },
                     onChangeLanguage: vm.changeLanguage,
                     onOpenSavedSessions: { showConversationLibrary = true },
                     onOpenModelCompare: vm.action.usesTranslator ? nil : onOpenModelCompare,
+                    onResetSize: onResetSize,
                     onClose: onClose
                 )
+                if !vm.action.usesTranslator {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("选中：" + (vm.selectedRequestModel.flatMap { selected in
+                            settings.providers.first { $0.id == selected.providerID }.map { $0.name + " / " + selected.modelName }
+                        } ?? ((settings.activeProvider?.name ?? "未选择") + " / " + settings.model)))
+                        Text(vm.requestDiagnostics?.finalRouteSummary ?? "实际：尚未请求")
+                        if vm.selectedRequestModel != nil {
+                            Toggle("仅下一次请求允许备用", isOn: $vm.allowsSelectedModelFallback)
+                                .disabled(vm.isGenerating || !settings.fallbackEnabled)
+                                .help("仍遵守全局回退范围、错误策略及隐私限制")
+                        }
+                        if let note = vm.routeNote { Text(note) }
+                    }.font(.caption).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 5)
+                }
             }
 
             ZStack(alignment: .top) {
@@ -347,11 +373,15 @@ struct ResultView: View {
     @ViewBuilder
     private func errorBlock(_ err: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label(err, systemImage: "exclamationmark.triangle.fill")
+            Label(vm.errorRecoveryCode == "permission" ? "当前模型被拒绝，请检查账号、端点和客户端资格" : "请求未完成",
+                  systemImage: "exclamationmark.triangle.fill")
                 .font(SnapAIUI.Typography.bodyText.weight(.medium))
                 .foregroundStyle(SnapAIUI.StatusColor.error)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            DisclosureGroup("错误详情与状态码") {
+                Text(err).textSelection(.enabled).font(.caption).fixedSize(horizontal: false, vertical: true)
+            }
             if !vm.action.usesTranslator, let recovery = vm.errorRecoverySuggestionText {
                 Text(recovery)
                     .font(SnapAIUI.Typography.metaText)
@@ -387,6 +417,7 @@ struct ResultView: View {
                 }
                 .controlSize(.small)
                 .help("复制请求诊断信息")
+                Button("最小摘要", action: vm.copyMinimalFailureDiagnostic).controlSize(.small)
             }
         }
         .padding(12)

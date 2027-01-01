@@ -35,10 +35,12 @@ struct ActivityView: View {
                             DisclosureGroup {
                                 VStack(alignment: .leading, spacing: 6) {
                                     Text(entry.id.uuidString).textSelection(.enabled)
+                                    if let selected = entry.selectedRoute { Text("首选：" + selected) }
+                                    if let summary = entry.routeSummary { Text(summary) }
                                     if let first = entry.firstTokenMS { Text("首字用时 \(first) ms") }
                                     ForEach(entry.routes.indices, id: \.self) { i in
                                         let hop = entry.routes[i]
-                                        Text("\(i+1). \(hop.local ? "本机" : "远程")  \(hop.model)  \(hop.state)  \(hop.durationMS.map { "\($0) ms" } ?? "")  \(hop.fallback ?? "")")
+                                        Text("\(i+1). \(hop.provider ?? (hop.local ? "本机" : "远程")) / \(hop.model)  \(hop.state)  \(hop.durationMS.map { "\($0) ms" } ?? "")  \(hop.fallback ?? "")")
                                     }
                                 }.frame(maxWidth: .infinity, alignment: .leading).font(.callout).padding(8)
                             } label: {

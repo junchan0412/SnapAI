@@ -67,6 +67,14 @@ struct ExtensionCenter: View {
             VStack(alignment: .leading, spacing: 12) {
                 Text("检查扩展 · \(pack.name) v\(pack.version)").font(.headline)
                 Text("请先检查模板和权限。扩展不能运行脚本或指定网络地址。升级会替换相同标识的模板，并重新授权。")
+                let previousPermissions = settings.extensions.first { $0.id == pack.id }?.granted ?? []
+                let addedPermissions = pack.permissions.subtracting(previousPermissions)
+                let removedPermissions = previousPermissions.subtracting(pack.permissions)
+                Text("对比已安装授权：新增 " + (addedPermissions.isEmpty ? "无" : addedPermissions.map { title($0) }.sorted().joined(separator: "、"))
+                     + "；移除 " + (removedPermissions.isEmpty ? "无" : removedPermissions.map { title($0) }.sorted().joined(separator: "、")))
+                    .font(.caption).foregroundStyle(.secondary)
+                Text("模型调用发送输入到当前路由；自动化允许链接/任务流调用；历史权限只按本机保留策略保存。可逐项授权。")
+                    .font(.caption).foregroundStyle(.secondary)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 10) {
                         details(pack)

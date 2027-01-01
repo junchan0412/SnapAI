@@ -520,7 +520,7 @@ package enum TextCapture {
         return text
     }
 
-    private static func selectedRange(in element: AXUIElement) -> CFRange? {
+    package static func selectedRange(in element: AXUIElement) -> CFRange? {
         if let range = rangeAttribute(kAXSelectedTextRangeAttribute as CFString, in: element),
            range.length > 0 {
             return range

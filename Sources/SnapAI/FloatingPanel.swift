@@ -137,7 +137,8 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         let rootView = ResultView(vm: vm,
                                   onClose: { [weak self] in self?.hide() },
                                   onOpenAISettings: onOpenAISettings,
-                                  onOpenModelCompare: onOpenModelCompare)
+                                  onOpenModelCompare: onOpenModelCompare,
+                                  onResetSize: { [weak self] in self?.resetSize() })
 
         let panel: FloatingPanel
         if let existing = self.panel, let hostingView = existing.contentView as? NSHostingView<ResultView> {
@@ -147,9 +148,8 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         } else {
             let hosting = NSHostingView(rootView: rootView)
             hosting.safeAreaRegions = []
-            let w = max(480, AppSettings.clampedPanelWidth(settings.panelWidth))
-            let h = max(480, AppSettings.clampedPanelHeight(settings.panelHeight))
-            panel = self.panel ?? FloatingPanel(contentRect: NSRect(x: 0, y: 0, width: w, height: h))
+            panel = self.panel ?? FloatingPanel(contentRect: NSRect(x: 0, y: 0,
+                width: AppSettings.defaultPanelWidth, height: AppSettings.defaultPanelHeight))
             panel.contentView = hosting
             panel.delegate = self
             self.panel = panel
@@ -175,6 +175,13 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         }
     }
 
+    func resetSize() {
+        settings.panelWidth = AppSettings.defaultPanelWidth
+        settings.panelHeight = AppSettings.defaultPanelHeight
+        settings.save()
+        if let panel { positionNearCursor(panel) }
+    }
+
     /// 窗口尺寸变化时记忆(#8)
     func windowDidEndLiveResize(_ notification: Notification) {
         guard let panel = panel else { return }
@@ -188,11 +195,14 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main else {
             panel.center(); return
         }
-        let size = panel.frame.size
+        let width = AppSettings.clampedPanelWidth(settings.panelWidth)
+        let height = AppSettings.clampedPanelHeight(settings.panelHeight)
         let vf = screen.visibleFrame
-        let fittedSize = NSSize(width: min(size.width, vf.width - 16),
-                                height: min(size.height, vf.height - 16))
-        panel.setContentSize(fittedSize)
+        let availableWidth = max(1, vf.width - 16)
+        let availableHeight = max(1, vf.height - 16)
+        panel.minSize = NSSize(width: min(480, availableWidth), height: min(480, availableHeight))
+        let fittedSize = NSSize(width: min(max(480, width), availableWidth),
+                                height: min(max(480, height), availableHeight))
         var origin = NSPoint(x: mouse.x + 12, y: mouse.y - fittedSize.height - 12)
         // 防止超出屏幕边界
         if origin.x + fittedSize.width > vf.maxX { origin.x = vf.maxX - fittedSize.width - 8 }
@@ -200,7 +210,7 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         if origin.y < vf.minY { origin.y = mouse.y + 12 }
         if origin.y + fittedSize.height > vf.maxY { origin.y = vf.maxY - fittedSize.height - 8 }
         origin.y = max(origin.y, vf.minY + 8)
-        panel.setFrameOrigin(origin)
+        panel.setFrame(NSRect(origin: origin, size: fittedSize), display: true)
     }
 
     // 点击面板外部 / 按 Esc 时关闭(固定状态下不关闭)。

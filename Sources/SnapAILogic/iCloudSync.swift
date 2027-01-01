@@ -192,6 +192,9 @@ package struct CloudSettingsPayload: Codable {
     package var typewriterSpeed: TypewriterSpeed
     package var autoRouteEnabled: Bool
     package var fallbackEnabled: Bool
+    package var fallbackBoundary: FallbackBoundary = .allProviders
+    package var fallbackErrorPolicy: FallbackErrorPolicy = .retryableOnly
+    package var fallbackProviderAllowlist: Set<String> = []
     package var routingPreference: AIRoutingPreference
     package var workModePreset: WorkModePreset
     package var privacyPreviewEnabled: Bool
@@ -236,6 +239,9 @@ package struct CloudSettingsPayload: Codable {
         typewriterSpeed = settings.typewriterSpeed
         autoRouteEnabled = settings.autoRouteEnabled
         fallbackEnabled = settings.fallbackEnabled
+        fallbackBoundary = settings.fallbackBoundary
+        fallbackErrorPolicy = settings.fallbackErrorPolicy
+        fallbackProviderAllowlist = settings.fallbackProviderAllowlist
         routingPreference = settings.routingPreference
         workModePreset = settings.workModePreset
         privacyPreviewEnabled = settings.privacyPreviewEnabled
@@ -255,7 +261,7 @@ package struct CloudSettingsPayload: Codable {
         case askHotKey, translateHotKey, quickPanelHotKey
         case actions, askPrompt, translatePrompt, systemPrompt
         case useAXFirst, showDockIcon, appIconStyle, appIconAppearance, typewriterSpeed
-        case autoRouteEnabled, fallbackEnabled, routingPreference, workModePreset
+        case autoRouteEnabled, fallbackEnabled, fallbackBoundary, fallbackErrorPolicy, fallbackProviderAllowlist, routingPreference, workModePreset
         case privacyPreviewEnabled, redactionEnabled, redactionRules
         case imageOCREnabled
         case historyContentStorage
@@ -300,6 +306,9 @@ package struct CloudSettingsPayload: Codable {
         typewriterSpeed = (try? c.decode(TypewriterSpeed.self, forKey: .typewriterSpeed)) ?? .normal
         autoRouteEnabled = (try? c.decode(Bool.self, forKey: .autoRouteEnabled)) ?? false
         fallbackEnabled = (try? c.decode(Bool.self, forKey: .fallbackEnabled)) ?? true
+        fallbackBoundary = (try? c.decode(FallbackBoundary.self, forKey: .fallbackBoundary)) ?? .allProviders
+        fallbackErrorPolicy = (try? c.decode(FallbackErrorPolicy.self, forKey: .fallbackErrorPolicy)) ?? .retryableOnly
+        fallbackProviderAllowlist = Set(((try? c.decode([String].self, forKey: .fallbackProviderAllowlist)) ?? []).prefix(32))
         routingPreference = (try? c.decode(AIRoutingPreference.self, forKey: .routingPreference)) ?? .balanced
         workModePreset = (try? c.decode(WorkModePreset.self, forKey: .workModePreset)) ?? .standard
         privacyPreviewEnabled = (try? c.decode(Bool.self, forKey: .privacyPreviewEnabled)) ?? false
@@ -348,6 +357,9 @@ package struct CloudSettingsPayload: Codable {
         settings.typewriterSpeed = typewriterSpeed
         settings.autoRouteEnabled = autoRouteEnabled
         settings.fallbackEnabled = fallbackEnabled
+        settings.fallbackBoundary = fallbackBoundary
+        settings.fallbackErrorPolicy = fallbackErrorPolicy
+        settings.fallbackProviderAllowlist = fallbackProviderAllowlist
         settings.routingPreference = routingPreference
         settings.workModePreset = workModePreset
         settings.privacyPreviewEnabled = privacyPreviewEnabled

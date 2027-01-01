@@ -8,6 +8,7 @@ struct HistoryWindowView: View {
     var reopen: (HistoryEntry) -> Void
     var resume: ((ConversationSession) -> Void)? = nil
     let onSettingsCommit: () -> Void
+    var retentionRequested = false
     var editInWorkspace: ((HistoryEntry) throws -> Void)?
 
     @State private var showConversationLibrary = false
@@ -55,6 +56,16 @@ struct HistoryWindowView: View {
             }
         }
         .onDisappear { commitTagDrafts(except: nil) }
+        .onAppear { if retentionRequested { showRetentionSettings = true } }
+        .onChange(of: retentionRequested) {
+            if retentionRequested { showRetentionSettings = true }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .snapAIShowHistoryRetention)) { notification in
+            if (notification.object as? AppSettings) === settings { showRetentionSettings = true }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .snapAIHistoryPolicyRequested)) { notification in
+            if (notification.object as? AppSettings) === settings { showRetentionSettings = true }
+        }
         .sheet(isPresented: $showConversationLibrary) {
             ConversationLibraryView(settings: settings, restore: { resume?($0) })
         }

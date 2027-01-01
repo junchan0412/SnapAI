@@ -45,6 +45,7 @@ LoginItem.swift
 MarkdownCodeHighlighter.swift
 MarkdownExportSafety.swift
 MarkdownPresentation.swift
+ModelAccess.swift
 ModelCapability.swift
 ModelCompare.swift
 ModelSwitchCommand.swift

@@ -21,6 +21,9 @@ package enum EncryptedSync {
         let fallback: Bool
         let preference: AIRoutingPreference
         let adaptive: Bool
+        var boundary: FallbackBoundary? = nil
+        var errorPolicy: FallbackErrorPolicy? = nil
+        var allowedProviders: [String]? = nil
     }
     package struct Snapshot: Identifiable, Codable {
         package let id: UUID
@@ -65,7 +68,9 @@ package enum EncryptedSync {
             return try encoder.encode(Projects(profiles: s.contextProfiles, active: s.activeContextProfileID, system: s.systemPrompt))
         case .routing:
             return try encoder.encode(Routing(auto: s.autoRouteEnabled, fallback: s.fallbackEnabled,
-                                              preference: s.routingPreference, adaptive: s.adaptiveRoutes))
+                                              preference: s.routingPreference, adaptive: s.adaptiveRoutes,
+                                              boundary: s.fallbackBoundary, errorPolicy: s.fallbackErrorPolicy,
+                                              allowedProviders: s.fallbackProviderAllowlist.sorted()))
         }
     }
 
@@ -91,6 +96,9 @@ package enum EncryptedSync {
             let value = try decoder.decode(Routing.self, from: data)
             s.autoRouteEnabled = value.auto
             s.fallbackEnabled = value.fallback
+            s.fallbackBoundary = value.boundary ?? .allProviders
+            s.fallbackErrorPolicy = value.errorPolicy ?? .retryableOnly
+            s.fallbackProviderAllowlist = Set((value.allowedProviders ?? []).prefix(32))
             s.routingPreference = value.preference
             s.adaptiveRoutes = value.adaptive
         }

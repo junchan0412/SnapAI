@@ -237,6 +237,55 @@ func testAIRouterIncludesFallbackCandidates() {
            "includes fallback candidate")
 }
 
+func testManualModelSelectionPinsRetryToChosenProviderAndModel() {
+    let selected = AIRequestRoute(providerID: "openai",
+                                  providerName: "OpenAI",
+                                  modelName: "gpt-6.1-sol",
+                                  reason: "当前模型")
+    let defaultRoute = AIRequestRoute(providerID: "keyruo",
+                                      providerName: "KeyRuo",
+                                      modelName: "gpt-6.1-sol",
+                                      reason: "备用模型")
+    let routes = [selected, defaultRoute]
+
+    expect(AIRequestRouter.manuallySelectedRoute(providerID: "openai",
+                                                 modelName: "gpt-6.1-sol",
+                                                 from: routes) == selected,
+           "manual retry resolves the selected provider even when model names match")
+    expect(AIRequestRouter.manuallySelectedRoute(providerID: "missing",
+                                                 modelName: "gpt-6.1-sol",
+                                                 from: routes) == nil,
+           "manual retry does not substitute a different provider when selection disappears")
+
+    var diagnostics = AIRequestDiagnostics(actionName: "提问",
+                                           sourceCharacterCount: 12,
+                                           hasImage: false,
+                                           fallbackEnabled: true,
+                                           autoRouteEnabled: false,
+                                           prefersLocalRoutes: false,
+                                           routingPreference: .balanced,
+                                           candidateCount: routes.count,
+                                           actionPipeline: ActionPipelineDiagnostic(inputPolicy: "text",
+                                               privacyPolicy: "standard",
+                                               outputPolicy: "result-panel",
+                                               modelPolicy: "manual-selection"),
+                                           candidateRoutes: routes)
+    guard let selection = AIRequestRouter.manualSelection(providerID: "openai",
+                                                          modelName: "gpt-6.1-sol",
+                                                          from: routes,
+                                                          diagnostics: diagnostics) else {
+        expect(false, "manual selection produces a pinned route")
+        return
+    }
+    diagnostics = selection.diagnostics
+    expect(selection.routes == [selected],
+           "manual selection leaves exactly the chosen provider/model as a request candidate")
+    expect(!diagnostics.fallbackEnabled
+           && diagnostics.candidateCount == 1
+           && diagnostics.candidateRoutes == [selected],
+           "manual selection diagnostics mark fallback disabled and expose only the chosen candidate")
+}
+
 func testAIRequestDiagnosticsSummary() {
     let primary = AIRequestRoute(providerID: "p1",
                                  providerName: "Primary",
@@ -2878,6 +2927,12 @@ func testWorkflowAndRouting() {
     expect(first.providerID == cloud.id, "healthy active route remains preferred")
     for _ in 0..<2 { metrics.recordFailure(route: first, elapsedMilliseconds: 1, firstTokenMilliseconds: nil, reason: "offline") }
     expect(candidates().first?.providerID == local.id, "unhealthy route moved behind healthy candidate")
+    settings.fallbackBoundary = .sameProvider
+    expect(candidates().allSatisfy { $0.providerID == local.id }, "same-provider boundary follows the actual adaptive primary")
+    let manual = AIRequestRouter.candidates(settings: settings, action: action, sourceText: "文本", hasImage: false,
+        routingMetrics: metrics, fallbackPrimaryProviderID: cloud.id)
+    expect(!manual.isEmpty && manual.allSatisfy { $0.providerID == cloud.id }, "manual primary scopes its own same-provider fallbacks")
+    settings.fallbackBoundary = .allProviders
     metrics.recordSuccess(route: first, elapsedMilliseconds: 1, firstTokenMilliseconds: 1)
     expect(candidates().first?.providerID == cloud.id, "success ends cooldown")
     settings.localRoutesOnly = true

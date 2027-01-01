@@ -5,6 +5,7 @@ struct ModelMetadataEditor: View {
     let provider: AIProvider
     let entry: AIModelEntry
     let onSave: (ModelMetadataOverrides) -> Void
+    var onSaveVerificationNote: (String) -> Void = { _ in }
     @Environment(\.dismiss) private var dismiss
     @State private var metadata: ModelMetadataOverrides
     @State private var contextTokens: String
@@ -12,17 +13,21 @@ struct ModelMetadataEditor: View {
     @State private var outputPrice: String
     @State private var capabilitySource: String
     @State private var pricingSource: String
+    @State private var verificationNote = ""
 
-    init(provider: AIProvider, entry: AIModelEntry, onSave: @escaping (ModelMetadataOverrides) -> Void) {
+    init(provider: AIProvider, entry: AIModelEntry, onSave: @escaping (ModelMetadataOverrides) -> Void,
+         onSaveVerificationNote: @escaping (String) -> Void = { _ in }) {
         self.provider = provider
         self.entry = entry
         self.onSave = onSave
+        self.onSaveVerificationNote = onSaveVerificationNote
         _metadata = State(initialValue: entry.metadata)
         _contextTokens = State(initialValue: entry.metadata.contextTokens.map(String.init) ?? "")
         _inputPrice = State(initialValue: entry.metadata.inputUSDPerMillionTokens.map { String($0) } ?? "")
         _outputPrice = State(initialValue: entry.metadata.outputUSDPerMillionTokens.map { String($0) } ?? "")
         _capabilitySource = State(initialValue: entry.metadata.capabilitySource ?? "")
         _pricingSource = State(initialValue: entry.metadata.pricingSource ?? "")
+        _verificationNote = State(initialValue: entry.verificationNote)
     }
 
     private var inferred: ModelCapability {
@@ -82,6 +87,14 @@ struct ModelMetadataEditor: View {
                     TextField("输出单价", text: $outputPrice, prompt: Text("未设置"))
                     TextField("报价备注（可选）", text: $pricingSource, prompt: Text("如官网定价日期"))
                 }
+                Section("模型访问记录") {
+                    Text(entry.verification.flatMap { $0.isCurrent(for: provider) ? $0.status.title : nil }
+                         ?? "未验证模型权限或验证已过期")
+                    if let checked = entry.verification?.checkedAt {
+                        Text("验证时间：" + checked.formatted(date: .abbreviated, time: .shortened))
+                    }
+                    TextField("权限备注（不要填写凭证）", text: $verificationNote)
+                }
             }
             .formStyle(.grouped)
             .disabled(provider.isAppleOnDevice)
@@ -121,6 +134,7 @@ struct ModelMetadataEditor: View {
                     metadata.capabilitySource = capabilitySource
                     metadata.pricingSource = pricingSource
                     onSave(metadata.sanitized)
+                    onSaveVerificationNote(String(verificationNote.prefix(1_000)))
                     dismiss()
                 }
                 .buttonStyle(SnapAIPrimaryButtonStyle())

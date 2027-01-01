@@ -92,6 +92,7 @@ final class ResultRouteAttemptCoordinator {
         RoutingMetricsStore.shared.recordSuccess(route: attempt.route,
                                                  elapsedMilliseconds: elapsedMilliseconds,
                                                  firstTokenMilliseconds: firstTokenMilliseconds)
+        recordAccess(attempt: attempt)
         return diagnostics
     }
 
@@ -111,15 +112,24 @@ final class ResultRouteAttemptCoordinator {
             routes: routes,
             index: attempt.index,
             diagnostics: attempt.diagnostics,
-            fallbackEnabled: settings.fallbackEnabled
+            fallbackEnabled: attempt.diagnostics.fallbackEnabled && settings.fallbackErrorPolicy.permits(error)
         )
         let diagnostics = failure.diagnosticsMarkingFailure(attempt.diagnostics,
                                                             route: attempt.route)
+        recordAccess(attempt: attempt, error: error)
         RoutingMetricsStore.shared.recordFailure(route: attempt.route,
                                                  elapsedMilliseconds: failure.elapsedMilliseconds,
                                                  firstTokenMilliseconds: firstTokenMilliseconds,
                                                  reason: failure.safeErrorMessage)
         return ResultRecordedRouteFailure(failure: failure,
                                           diagnostics: diagnostics)
+    }
+
+    private func recordAccess(attempt: ResultRunnableRouteAttempt, error: Error? = nil) {
+        guard let index = settings.providers.firstIndex(where: { $0.id == attempt.route.providerID }),
+              let provider = attempt.scopedSettings.activeProvider,
+              ModelAccessVerification.fingerprint(settings.providers[index]) == ModelAccessVerification.fingerprint(provider),
+              let modelIndex = settings.providers[index].models.firstIndex(where: { $0.name == attempt.route.modelName }) else { return }
+        settings.providers[index].models[modelIndex].verification = .make(provider: provider, error: error)
     }
 }

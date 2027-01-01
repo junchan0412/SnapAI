@@ -154,5 +154,103 @@ func runConversationRuntimeTests() async -> [String] {
         await wait { !sync.busy }
         check(settings.systemPrompt == "third" && sync.conflicts.isEmpty && reloads == 2, "confirmed cloud choice applies")
     } catch { failures.append("Extension and sync runtime: " + error.localizedDescription) }
+
+    let fallbackProvider = AIProvider(id: "manual-fallback",
+                                      name: "Fallback fixture",
+                                      baseURL: "https://fallback.snapai-app.test/v1",
+                                      apiKey: "fixture-fallback-key",
+                                      models: [AIModelEntry(name: "gpt-6.1-sol")])
+    let selectedProvider = AIProvider(id: "manual-selected",
+                                      name: "Selected fixture",
+                                      baseURL: "https://selected.snapai-app.test/v1",
+                                      apiKey: "fixture-selected-key",
+                                      models: [AIModelEntry(name: "gpt-6.1-sol")])
+    let pinnedSettings = AppSettings()
+    pinnedSettings.providers = [fallbackProvider, selectedProvider]
+    pinnedSettings.activeProviderID = fallbackProvider.id
+    pinnedSettings.activeModel = "gpt-6.1-sol"
+    pinnedSettings.secretStoreCache = [
+        fallbackProvider.id: fallbackProvider.apiKey,
+        selectedProvider.id: selectedProvider.apiKey
+    ]
+    pinnedSettings.fallbackEnabled = true
+    pinnedSettings.autoRouteEnabled = false
+    pinnedSettings.typewriterSpeed = .off
+    let pinnedConfiguration = URLSessionConfiguration.ephemeral
+    pinnedConfiguration.protocolClasses = [StreamFixtureProtocol.self]
+    let pinnedSession = URLSession(configuration: pinnedConfiguration)
+    defer { pinnedSession.invalidateAndCancel() }
+    let pinnedVM = ResultViewModel(settings: pinnedSettings, session: pinnedSession)
+    let pinnedAction = AIAction(name: "Pinned route fixture", prompt: "{{text}}", saveHistory: false)
+    StreamFixtureProtocol.store.reset([(200, response("initial answer"))])
+    pinnedVM.start(text: "manual route", action: pinnedAction)
+    await wait { !pinnedVM.isGenerating }
+    pinnedSettings.activate(providerID: selectedProvider.id, model: "gpt-6.1-sol")
+    let fallbackAnswer = response("fallback must not run")
+    let forbiddenBody = #"{"error":{"message":"client not allowed","type":"permission_error"}}"#
+    StreamFixtureProtocol.store.reset([(403, forbiddenBody), (200, fallbackAnswer)])
+    pinnedVM.regenerate(providerID: selectedProvider.id, modelName: "gpt-6.1-sol")
+    await wait { !pinnedVM.isGenerating }
+    let pinnedRequests = StreamFixtureProtocol.store.requests()
+    check(pinnedRequests.count == 1
+          && pinnedRequests.first?.url.contains("selected.snapai-app.test") == true,
+          "manual retry sends only to the selected provider even when fallback is enabled")
+    check(pinnedVM.errorMessage != nil && pinnedVM.completeText.isEmpty,
+          "a selected-provider 403 remains visible instead of showing fallback output")
+    StreamFixtureProtocol.store.reset([(503, forbiddenBody), (200, fallbackAnswer)])
+    pinnedVM.retry()
+    await wait { !pinnedVM.isGenerating }
+    check(StreamFixtureProtocol.store.requests().count == 1, "ordinary retry keeps manual model pinned")
+    pinnedVM.allowsSelectedModelFallback = true
+    StreamFixtureProtocol.store.reset([(503, forbiddenBody), (200, response("allowed fallback"))])
+    pinnedVM.retry()
+    await wait { !pinnedVM.isGenerating }
+    check(StreamFixtureProtocol.store.requests().count == 2 && pinnedVM.completeText == "allowed fallback",
+          "one-time fallback opt-in tries another provider after a transient failure")
+    let journal = pinnedSettings.requestJournal.entries.first
+    check(journal?.routes.last?.provider == fallbackProvider.name && journal?.routeSummary?.contains("已回退") == true,
+          "journal identifies the actual provider and fallback")
+    StreamFixtureProtocol.store.reset([(503, forbiddenBody), (200, fallbackAnswer)])
+    pinnedVM.retry()
+    await wait { !pinnedVM.isGenerating }
+    check(StreamFixtureProtocol.store.requests().count == 1 && !pinnedVM.allowsSelectedModelFallback,
+          "fallback permission is consumed and does not carry over to another retry")
+    let anonymous = String(decoding: (try? RequestJournal.export(pinnedSettings.requestJournal.entries)) ?? Data(), as: UTF8.self)
+    check(!anonymous.contains(selectedProvider.name) && !anonymous.contains(fallbackProvider.name),
+          "anonymous export omits provider names and route summaries")
+    let tester = ConnectionTester()
+    StreamFixtureProtocol.store.reset([(200, #"{"data":[{"id":"gpt-6.1-sol"}]}"#), (403, forbiddenBody)])
+    tester.verifyModels(providerID: selectedProvider.id, names: ["gpt-6.1-sol"],
+                        settings: pinnedSettings, session: pinnedSession)
+    await wait { !tester.isTestingAny }
+    check(pinnedSettings.providers.last?.models.first?.verification?.status == .denied,
+          "batch model verification records a provider-scoped outcome")
+    check(tester.catalogSummary(for: selectedProvider)?.contains("1/1") == true,
+          "catalog listing and permission rejection remain separate")
+    pinnedSettings.providers[1].models.append(AIModelEntry(name: "disabled-probe", enabled: false))
+    StreamFixtureProtocol.store.reset([(404, "no catalog"), (403, forbiddenBody), (200, "{}")])
+    tester.verifyModels(providerID: selectedProvider.id, names: ["gpt-6.1-sol", "disabled-probe"],
+                        settings: pinnedSettings, session: pinnedSession)
+    await wait { !tester.isTestingAny }
+    check(StreamFixtureProtocol.store.requests().count == 3
+          && pinnedSettings.providers[1].models[0].verification?.status == .denied
+          && pinnedSettings.providers[1].models[1].verification?.status == .available
+          && !pinnedSettings.providers[1].models[1].enabled,
+          "batch continues after catalog and model denial without enabling disabled models")
+    StreamFixtureProtocol.store.reset([(200, "{}")])
+    tester.verifyModels(providerID: selectedProvider.id, names: ["gpt-6.1-sol"],
+                        settings: pinnedSettings, session: pinnedSession)
+    tester.cancel(providerID: selectedProvider.id)
+    await Task.yield()
+    check(!tester.isTestingAny && StreamFixtureProtocol.store.requests().isEmpty,
+          "cancel stops a pending batch before it transmits")
+    tester.verifyModels(providerID: selectedProvider.id, names: ["gpt-6.1-sol"],
+                        settings: pinnedSettings, session: pinnedSession)
+    pinnedSettings.providers[1].customUserAgent = "Changed fixture configuration"
+    await wait { !tester.isTestingAny }
+    check(StreamFixtureProtocol.store.requests().isEmpty
+          && tester.catalogSummary(for: pinnedSettings.providers[1]) == nil,
+          "changed configuration invalidates catalog results and aborts the stale pending batch")
+
     return failures
 }

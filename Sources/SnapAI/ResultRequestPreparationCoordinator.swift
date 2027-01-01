@@ -7,6 +7,8 @@ struct ResultRequestPreparationInput {
     var captureMethod: TextCaptureMethod?
     var sourceContext: SelectionSourceContext?
     var submissionPrivacy: PrivacySubmissionDiagnostic?
+    var selectedModel: (providerID: String, modelName: String)? = nil
+    var allowsSelectedFallback = false
 }
 
 struct PreparedResultRequest {
@@ -42,14 +44,22 @@ final class ResultRequestPreparationCoordinator {
                                                            hasImage: requestHasImage,
                                                            captureMethod: input.captureMethod,
                                                            sourceKind: input.sourceContext?.kind)
-        let routes = AIRequestRouter.candidates(
+        var routes = AIRequestRouter.candidates(
             settings: settings,
             action: input.action,
             sourceText: input.sourceText,
             hasImage: requestHasImage,
             routingTextCharacterCount: payloadDiagnostic.textCharacterCount,
-            routingMetrics: RoutingMetricsStore.shared.snapshot()
+            routingMetrics: RoutingMetricsStore.shared.snapshot(),
+            fallbackPrimaryProviderID: input.selectedModel?.providerID
         )
+        if let selection = input.selectedModel {
+            if let selected = AIRequestRouter.selectedRoute(settings: settings, providerID: selection.providerID,
+                                                            modelName: selection.modelName) {
+                routes = [selected] + (settings.fallbackEnabled && input.allowsSelectedFallback
+                    ? routes.filter { $0.id != selected.id } : [])
+            } else { routes = [] }
+        }
 
         let diagnostics = makeDiagnostics(input: input,
                                           submissionPrivacy: submissionPrivacy,
@@ -61,6 +71,7 @@ final class ResultRequestPreparationCoordinator {
         guard !routes.isEmpty else {
             return .unavailable(
                 message: settings.localRoutesOnly ? "没有符合要求的本机模型。请启用本机模型并检查路由设置。"
+                    : input.selectedModel != nil ? "所选服务商或模型已不可用，请检查模型设置后重试。"
                     : (settings.adaptiveRoutes && settings.autoRouteEnabled ? "没有符合图片或长度要求的可用模型，请检查路由设置。" : "没有可用的 AI 供应商或模型,请在设置中启用至少一个模型。"),
                 diagnostics: diagnostics,
                 submissionPrivacy: submissionPrivacy
@@ -92,12 +103,12 @@ final class ResultRequestPreparationCoordinator {
         let unavailabilityRecovery = routes.isEmpty
             ? AIRequestDiagnostics.noCandidateRouteRecoverySuggestion(providers: settings.providers)
             : ""
-        return AIRequestDiagnostics(
+        var diagnostics = AIRequestDiagnostics(
             actionName: input.action.name,
             actionRequiresReasoning: input.action.thinkingMode,
             sourceCharacterCount: input.sourceText.count,
             hasImage: requestHasImage,
-            fallbackEnabled: settings.fallbackEnabled,
+            fallbackEnabled: settings.fallbackEnabled && (input.selectedModel == nil || input.allowsSelectedFallback),
             autoRouteEnabled: settings.autoRouteEnabled,
             prefersLocalRoutes: settings.prefersLocalModelRoutes,
             routingPreference: settings.routingPreference,
@@ -110,5 +121,10 @@ final class ResultRequestPreparationCoordinator {
             candidateUnavailabilitySummary: unavailabilitySummary,
             candidateUnavailabilityRecoverySuggestion: unavailabilityRecovery
         )
+        diagnostics.fallbackRestriction = input.selectedModel != nil && !input.allowsSelectedFallback
+            ? "手动限定，仅所选模型"
+            : !settings.fallbackEnabled ? "自动备用关闭"
+            : settings.fallbackBoundary.title + " / " + settings.fallbackErrorPolicy.title
+        return diagnostics
     }
 }

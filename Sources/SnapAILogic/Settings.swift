@@ -27,9 +27,9 @@ package enum ResultPanelDismissMode: String, CaseIterable, Codable {
 package final class AppSettings: ObservableObject, Codable {
     package let requestJournal = RequestJournal()
     package static let shared = AppSettings.load()
-    package static let currentSchemaVersion = 2
-    package static let defaultPanelWidth: Double = 600
-    package static let defaultPanelHeight: Double = 640
+    package static let currentSchemaVersion = 3
+    package static let defaultPanelWidth: Double = 780
+    package static let defaultPanelHeight: Double = 720
     package static let importedPanelWidthRange: ClosedRange<Double> = 320...1_400
     package static let importedPanelHeightRange: ClosedRange<Double> = 200...1_000
     package static let importedHistoryLimitRange = 0...500
@@ -95,6 +95,9 @@ package final class AppSettings: ObservableObject, Codable {
     @Published package var typewriterSpeed: TypewriterSpeed = .normal // 打字机动画速度
     @Published package var autoRouteEnabled: Bool = false
     @Published package var fallbackEnabled: Bool = true
+    @Published package var fallbackBoundary: FallbackBoundary = .allProviders
+    @Published package var fallbackErrorPolicy: FallbackErrorPolicy = .retryableOnly
+    @Published package var fallbackProviderAllowlist: Set<String> = []
     @Published package var routingPreference: AIRoutingPreference = .balanced
     @Published package var workModePreset: WorkModePreset = .standard
     @Published package var privacyPreviewEnabled: Bool = false
@@ -224,7 +227,7 @@ package final class AppSettings: ObservableObject, Codable {
         case actions
         case askPrompt, translatePrompt, systemPrompt, useAXFirst, showDockIcon, appIconStyle, appIconAppearance, sidebarOrder
         case typewriterSpeed
-        case autoRouteEnabled, fallbackEnabled, routingPreference, workModePreset
+        case autoRouteEnabled, fallbackEnabled, fallbackBoundary, fallbackErrorPolicy, fallbackProviderAllowlist, routingPreference, workModePreset
         case privacyPreviewEnabled, redactionEnabled, redactionRules
         case contextProfiles, activeContextProfileID
         case imageOCREnabled
@@ -282,6 +285,9 @@ package final class AppSettings: ObservableObject, Codable {
         typewriterSpeed = (try? c.decode(TypewriterSpeed.self, forKey: .typewriterSpeed)) ?? .normal
         autoRouteEnabled = (try? c.decode(Bool.self, forKey: .autoRouteEnabled)) ?? false
         fallbackEnabled = (try? c.decode(Bool.self, forKey: .fallbackEnabled)) ?? true
+        fallbackBoundary = (try? c.decode(FallbackBoundary.self, forKey: .fallbackBoundary)) ?? .allProviders
+        fallbackErrorPolicy = (try? c.decode(FallbackErrorPolicy.self, forKey: .fallbackErrorPolicy)) ?? .retryableOnly
+        fallbackProviderAllowlist = Set(((try? c.decode([String].self, forKey: .fallbackProviderAllowlist)) ?? []).prefix(32))
         routingPreference = (try? c.decode(AIRoutingPreference.self, forKey: .routingPreference)) ?? .balanced
         workModePreset = (try? c.decode(WorkModePreset.self, forKey: .workModePreset)) ?? .standard
         privacyPreviewEnabled = (try? c.decode(Bool.self, forKey: .privacyPreviewEnabled)) ?? false
@@ -444,6 +450,9 @@ package final class AppSettings: ObservableObject, Codable {
         try c.encode(typewriterSpeed, forKey: .typewriterSpeed)
         try c.encode(autoRouteEnabled, forKey: .autoRouteEnabled)
         try c.encode(fallbackEnabled, forKey: .fallbackEnabled)
+        try c.encode(fallbackBoundary, forKey: .fallbackBoundary)
+        try c.encode(fallbackErrorPolicy, forKey: .fallbackErrorPolicy)
+        try c.encode(fallbackProviderAllowlist.sorted(), forKey: .fallbackProviderAllowlist)
         try c.encode(routingPreference, forKey: .routingPreference)
         try c.encode(workModePreset, forKey: .workModePreset)
         try c.encode(privacyPreviewEnabled, forKey: .privacyPreviewEnabled)
@@ -520,6 +529,10 @@ package final class AppSettings: ObservableObject, Codable {
         guard version < Self.currentSchemaVersion else { return }
         if version < 2 {
             applyMissingDefaultHotKeys()
+        }
+        if version < 3, panelWidth == 600, panelHeight == 640 {
+            panelWidth = Self.defaultPanelWidth
+            panelHeight = Self.defaultPanelHeight
         }
         settingsSchemaVersion = Self.currentSchemaVersion
         needsPostLoadSave = true

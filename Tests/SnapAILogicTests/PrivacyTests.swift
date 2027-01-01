@@ -753,6 +753,13 @@ func testSettingsDecodeSanitizesStoredRedactionRules() {
            "settings decode preserves explicitly empty stored redaction rule lists")
 
     let legacyDefaultRules = legacyDefaultRedactionRulesForTests()
+    var earliest = legacyDefaultRules
+    earliest[2].pattern = #"(?i)\b(?:sk|api|key|token|secret)[-_]?[a-z0-9]{12,}\b"#
+    expect(AppSettings.sanitizedStoredRedactionRules(earliest).map(\.name) == PrivacyRedactionRule.defaults().map(\.name),
+           "earliest exact built-in rules migrate without resetting custom rules")
+    earliest[2].isEnabled = false
+    expect(AppSettings.sanitizedStoredRedactionRules(earliest).count == 3,
+           "explicitly disabled legacy rules remain customized")
     let migratedDefaults = AppSettings.sanitizedStoredRedactionRules(legacyDefaultRules)
     expect(migratedDefaults.map(\.name) == PrivacyRedactionRule.defaults().map(\.name),
            "settings decode migrates exact legacy default redaction rules to current defaults")

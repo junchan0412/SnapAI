@@ -41,13 +41,49 @@ package struct AIRequestRoute: Identifiable, Equatable {
     }
 }
 
+package struct AIRequestManualSelection: Equatable {
+    package var routes: [AIRequestRoute]
+    package var diagnostics: AIRequestDiagnostics
+}
+
 package enum AIRequestRouter {
+    package static func selectedRoute(settings: AppSettings, providerID: String, modelName: String) -> AIRequestRoute? {
+        guard let provider = settings.providers.first(where: { $0.id == providerID && $0.isEnabled }),
+              provider.enabledModelNames.contains(modelName), !settings.localRoutesOnly || provider.isLocalEndpoint else { return nil }
+        return AIRequestRoute(providerID: provider.id, providerName: provider.name, modelName: modelName,
+                              reason: "手动限定模型", isLocalEndpoint: provider.isLocalEndpoint,
+                              resolvedCapability: ModelCapabilityRegistry.capability(for: modelName, provider: provider))
+    }
+
+    package static func manuallySelectedRoute(providerID: String,
+                                              modelName: String,
+                                              from routes: [AIRequestRoute]) -> AIRequestRoute? {
+        routes.first { $0.providerID == providerID && $0.modelName == modelName }
+    }
+
+    package static func manualSelection(providerID: String,
+                                        modelName: String,
+                                        from routes: [AIRequestRoute],
+                                        diagnostics: AIRequestDiagnostics) -> AIRequestManualSelection? {
+        guard let route = manuallySelectedRoute(providerID: providerID,
+                                                modelName: modelName,
+                                                from: routes) else {
+            return nil
+        }
+        var pinnedDiagnostics = diagnostics
+        pinnedDiagnostics.candidateCount = 1
+        pinnedDiagnostics.candidateRoutes = [route]
+        pinnedDiagnostics.fallbackEnabled = false
+        return AIRequestManualSelection(routes: [route], diagnostics: pinnedDiagnostics)
+    }
+
     package static func candidates(settings: AppSettings,
                            action: AIAction,
                            sourceText: String,
                            hasImage: Bool,
                            routingTextCharacterCount: Int? = nil,
-                           routingMetrics: RoutingMetricsTable = .empty) -> [AIRequestRoute] {
+                           routingMetrics: RoutingMetricsTable = .empty,
+                           fallbackPrimaryProviderID: String? = nil) -> [AIRequestRoute] {
         guard !action.usesTranslator else { return [] }
         let enabledProviders = settings.providers.filter { $0.isEnabled }
         guard !enabledProviders.isEmpty else { return [] }
@@ -185,7 +221,14 @@ package enum AIRequestRouter {
         if settings.localRoutesOnly {
             routes.removeAll { !$0.isLocalEndpoint }
         }
-        guard settings.autoRouteEnabled && settings.adaptiveRoutes else { return routes }
+        func applyingFallbackBoundary(to candidates: [AIRequestRoute]) -> [AIRequestRoute] {
+            guard let primary = fallbackPrimaryProviderID ?? candidates.first?.providerID else { return candidates }
+            return candidates.filter {
+                settings.fallbackBoundary.permits(primary: primary, candidate: $0.providerID,
+                                                   allowed: settings.fallbackProviderAllowlist)
+            }
+        }
+        guard settings.autoRouteEnabled && settings.adaptiveRoutes else { return applyingFallbackBoundary(to: routes) }
         let estimate = AIRequestPayloadDiagnostic.estimatedTextTokens(forCharacterCount: textLength)
         routes.removeAll { route in
             !requestReadyProviders.contains { $0.id == route.providerID } ||
@@ -203,7 +246,7 @@ package enum AIRequestRouter {
                 degraded.append(route)
             } else { healthy.append(route) }
         }
-        return healthy + degraded
+        return applyingFallbackBoundary(to: healthy + degraded)
     }
 
     package static func routingTextLength(sourceText: String,

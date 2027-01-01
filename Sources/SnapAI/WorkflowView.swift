@@ -144,6 +144,8 @@ struct WorkflowView: View {
 
     private func steps(_ flow: ActionWorkflow) -> some View {
         VStack(alignment: .leading, spacing: 10) {
+            Text("完整请求隐私预览：\(settings.privacyPreviewEnabled ? "已开启" : "未开启")。传递前确认仅审核步骤输出，不会改变此开关。")
+                .font(.caption).foregroundStyle(.secondary)
             TextField("名称", text: Binding(get: { flow.name }, set: { name in modify(flow) { $0.name = String(name.prefix(80)) } }))
                 .font(.headline).textFieldStyle(.plain).accessibilityLabel("任务流名称")
             ForEach(Array(flow.steps.enumerated()), id: \.element.id) { i, step in
@@ -157,6 +159,7 @@ struct WorkflowView: View {
                     }.labelsHidden().accessibilityLabel("第 \(i+1) 步动作")
                     if i+1 < flow.steps.count {
                         Toggle("传递前确认", isOn: Binding(get: { step.review }, set: { flag in modify(flow) { $0.steps[i].review = flag } }))
+                            .help("暂停流程供你检查或编辑本步输出。下一步仍会按全局隐私设置检查完整请求，两种确认独立。")
                     }
                     Button { modify(flow) { $0.steps.swapAt(i, i-1) } } label: { Image(systemName: "arrow.up") }
                         .disabled(i == 0).accessibilityLabel("上移第 \(i+1) 步")

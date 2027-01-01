@@ -5,6 +5,8 @@ package struct AIModelEntry: Codable, Identifiable, Equatable {
     package var name: String
     package var enabled: Bool
     package var metadata: ModelMetadataOverrides
+    package var verification: ModelAccessVerification?
+    package var verificationNote: String = ""
     package var id: String { name }
 
     package init(name: String,
@@ -20,6 +22,8 @@ package struct AIModelEntry: Codable, Identifiable, Equatable {
         name = try container.decode(String.self, forKey: .name)
         enabled = (try? container.decode(Bool.self, forKey: .enabled)) ?? true
         metadata = ((try? container.decode(ModelMetadataOverrides.self, forKey: .metadata)) ?? ModelMetadataOverrides()).sanitized
+        verification = try? container.decode(ModelAccessVerification.self, forKey: .verification)
+        verificationNote = String(((try? container.decode(String.self, forKey: .verificationNote)) ?? "").prefix(1_000))
     }
 }
 

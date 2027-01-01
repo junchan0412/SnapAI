@@ -51,6 +51,7 @@ struct PermissionHealthView: View {
                 }
 
                 runtimeHealthGroup
+                TargetCapabilityView()
                 diagnosticsDisclosureGroup
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -152,7 +153,7 @@ struct PermissionHealthView: View {
                            actionTitle: "重新检测") {
                     model.refresh(includeSigningSummary: showSystemDetails)
                 }
-                healthCard("AI 服务就绪",
+                healthCard("AI 配置有效（调用权限另验）",
                            snapshot.requestReadyProviderCount > 0,
                            snapshot.requestReadinessStatusLine,
                            actionTitle: "配置模型与服务") {

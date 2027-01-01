@@ -11,6 +11,9 @@ final class ResultViewModel: ObservableObject {
     @Published private(set) var isGenerating: Bool = false
     var isPresenting: Bool { isStreaming && !isGenerating }
     @Published var errorMessage: String?
+    @Published var selectedRequestModel: (providerID: String, modelName: String)? = nil
+    @Published var activeRequestProviderID = ""
+    @Published var allowsSelectedModelFallback = false
     @Published var followUp: String = ""
     var followUpDrafts: [String: String] = [:]
 
@@ -185,6 +188,8 @@ final class ResultViewModel: ObservableObject {
                sourceContext: SelectionSourceContext? = nil,
                preparedMessages: [ChatMessage]? = nil) {
         restoredConversation = false
+        selectedRequestModel = nil
+        allowsSelectedModelFallback = false
         self.action = action
         self.targetLanguage = action.targetLanguage
         self.sourceText = text
@@ -310,6 +315,12 @@ final class ResultViewModel: ObservableObject {
     }
 
     func regenerate() {
+        retry()
+    }
+
+    func regenerate(providerID: String, modelName: String) {
+        selectedRequestModel = (providerID: providerID, modelName: modelName)
+        allowsSelectedModelFallback = false
         retry()
     }
 
@@ -531,7 +542,10 @@ final class ResultViewModel: ObservableObject {
             return
         }
         activeProviderName = ""
+        activeRequestProviderID = ""
         activeModelName = ""
+        let allowsFallback = allowsSelectedModelFallback
+        allowsSelectedModelFallback = false
         let input = ResultRequestPreparationInput(
             action: action,
             sourceText: sourceText,
@@ -539,7 +553,9 @@ final class ResultViewModel: ObservableObject {
             explicitHasImage: hasImage,
             captureMethod: pendingCaptureMethod,
             sourceContext: pendingSourceContext,
-            submissionPrivacy: submissionPrivacy
+            submissionPrivacy: submissionPrivacy,
+            selectedModel: selectedRequestModel,
+            allowsSelectedFallback: allowsFallback
         )
         switch requestPreparationCoordinator.prepare(input) {
         case .ready(let request):
@@ -653,6 +669,7 @@ final class ResultViewModel: ObservableObject {
         let route = attempt.route
         client = AIClient(settings: attempt.scopedSettings, session: session)
         activeProviderName = route.providerName
+        activeRequestProviderID = route.providerID
         activeModelName = route.modelName
         routeNote = attempt.routeNote
 

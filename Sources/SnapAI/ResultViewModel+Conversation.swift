@@ -64,6 +64,8 @@ extension ResultViewModel {
 
     func restoreConversation(_ conversation: ConversationSession) {
         guard !isGenerating else { return }
+        selectedRequestModel = nil
+        allowsSelectedModelFallback = false
         stashFollowUp()
         resetOutput()
         conversationSession = conversation

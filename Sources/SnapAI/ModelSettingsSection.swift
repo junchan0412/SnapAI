@@ -31,7 +31,11 @@ struct ModelSettingsSection: View {
         ScrollView {
             VStack(alignment: .leading, spacing: SnapAIUI.looseSpacing) {
                 aiOverviewCard
-                RoutingPreviewView(settings: settings)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), alignment: .top)],
+                          alignment: .leading, spacing: SnapAIUI.looseSpacing) {
+                    RoutingPreviewView(settings: settings)
+                    LatestRequestRouteView(journal: settings.requestJournal)
+                }
                 providerOverviewCard
                 usageCard
             }
@@ -143,7 +147,7 @@ struct ModelSettingsSection: View {
             SnapAIFormDivider()
             SnapAISettingRow(
                 title: "请求失败时自动尝试备用模型",
-                subtitle: "遇到可重试的错误时，按路由顺序尝试其他可用模型。",
+                subtitle: "跨服务商可能增加费用并将同一内容发送给其他服务。部分输出不会自动替换，本机隐私限制仍生效。",
                 icon: "arrow.triangle.2.circlepath",
                 iconTint: .green
             ) {
@@ -153,6 +157,31 @@ struct ModelSettingsSection: View {
                     .controlSize(.small)
                     .accessibilityLabel("请求失败时尝试备用模型")
                     .onChange(of: settings.fallbackEnabled) { commit() }
+            }
+            if settings.fallbackEnabled {
+                VStack(alignment: .leading, spacing: 10) {
+                    Picker("回退范围", selection: $settings.fallbackBoundary) {
+                        ForEach(FallbackBoundary.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }.onChange(of: settings.fallbackBoundary) { commit() }
+                    Picker("回退错误", selection: $settings.fallbackErrorPolicy) {
+                        ForEach(FallbackErrorPolicy.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }.onChange(of: settings.fallbackErrorPolicy) { commit() }
+                    Text("仅可重试错误包括超时、断网、HTTP 408/429 和 5xx；401/403、参数错误需先处理。")
+                        .font(.caption).foregroundStyle(.secondary)
+                    if settings.fallbackBoundary == .allowlist {
+                        ForEach(settings.providers.filter(\.isEnabled)) { provider in
+                            Toggle(provider.name, isOn: Binding(get: {
+                                settings.fallbackProviderAllowlist.contains(provider.id)
+                            }, set: { selected in
+                                if selected { settings.fallbackProviderAllowlist.insert(provider.id) }
+                                else { settings.fallbackProviderAllowlist.remove(provider.id) }
+                                commit()
+                            }))
+                        }
+                        Text("首选服务商始终保留；白名单只限制额外服务商。")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }.padding(14)
             }
         }
     }
@@ -170,7 +199,7 @@ struct ModelSettingsSection: View {
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 8) {
-                            Label("\(readyProviderCount)/\(settings.providers.count) 服务商就绪",
+                            Label("\(readyProviderCount)/\(settings.providers.count) 配置有效（权限另验）",
                                   systemImage: readyProviderCount == settings.providers.count && !settings.providers.isEmpty
                                     ? "checkmark.circle.fill" : "exclamationmark.circle")
                                 .font(SnapAIUI.Typography.bodyText.weight(.semibold))
@@ -299,6 +328,19 @@ struct ModelSettingsSection: View {
 
     private var usageCard: some View {
         RequestUsageDashboardView(settings: settings)
+    }
+}
+
+private struct LatestRequestRouteView: View {
+    @ObservedObject var journal: RequestJournal
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("最近实际请求").font(.headline)
+            if let selected = journal.entries.first?.selectedRoute { Text("首选：" + selected) }
+            Text(journal.entries.first?.routeSummary ?? "尚无实际请求")
+            Text("预览使用示例输入；实际选择还受会话长度、图片、权限、隐私和手动限定影响。")
+                .font(.caption).foregroundStyle(.secondary)
+        }.frame(maxWidth: .infinity, alignment: .leading).padding(14).snapAIGlassCard()
     }
 }
 

@@ -5,6 +5,7 @@ struct ProviderModelCatalogSheet: View {
     let providerID: String
     @ObservedObject var settings: AppSettings
     @ObservedObject var modelLoader: ModelLoader
+    @ObservedObject var tester: ConnectionTester
     let onChange: () -> Void
     let commit: () -> Void
     let onEditModel: (AIModelEntry) -> Void
@@ -14,6 +15,7 @@ struct ProviderModelCatalogSheet: View {
     @State private var filter: ProviderModelFilter = .all
     @State private var manualModelID = ""
     @State private var collapsedFamilies: Set<String> = []
+    @State private var confirmVerification = false
     @FocusState private var searchFocused: Bool
 
     private var provider: AIProvider? {
@@ -34,6 +36,10 @@ struct ProviderModelCatalogSheet: View {
                 SnapAIFormDivider(inset: 0)
                 controlsBar(provider, filteredModels: filteredFlat, recommendedToEnable: recommendedDisabled)
                 SnapAIFormDivider(inset: 0)
+                if let summary = tester.catalogSummary(for: provider) {
+                    Text(summary).font(.caption).foregroundStyle(.secondary)
+                        .padding(.horizontal, 18).padding(.vertical, 8)
+                }
 
                 if let error = modelLoader.errors[provider.id] {
                     HStack(spacing: 8) {
@@ -89,6 +95,15 @@ struct ProviderModelCatalogSheet: View {
             .frame(width: 680, height: 600)
             .background(SnapAIVisualEffect(material: .underWindowBackground).allowsHitTesting(false).ignoresSafeArea())
             .onAppear { searchFocused = true }
+            .confirmationDialog("检查模型访问权限", isPresented: $confirmVerification, titleVisibility: .visible) {
+                Button("检查当前筛选（\(filteredFlat.count) 个）") {
+                    tester.verifyModels(providerID: providerID, names: filteredFlat.map(\.name),
+                                        settings: settings, onChange: commit)
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("先读取服务商模型目录，再逐个发送极小的 hi 请求，可能产生费用。不发送草稿或历史。")
+            }
         } else {
             EmptyView()
         }
@@ -302,6 +317,11 @@ struct ProviderModelCatalogSheet: View {
                 ModelCapabilityBadgesRow(capability: capability,
                                          hasOverrides: entry.metadata.hasCapabilityOverrides,
                                          hasPricing: hasPricing)
+                let current = entry.verification.flatMap { $0.isCurrent(for: provider) ? $0 : nil }
+                Text(current.map { check in
+                    check.status.title + (check.httpStatus.map { " · HTTP \($0)" } ?? "")
+                } ?? "未验证模型权限")
+                    .font(.caption).foregroundStyle(current?.status == .denied ? SnapAIUI.StatusColor.error : .secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -344,6 +364,16 @@ struct ProviderModelCatalogSheet: View {
 
     private func footerBar(_ provider: AIProvider) -> some View {
         HStack(spacing: 10) {
+            if tester.isTesting(providerID) {
+                Button("取消检查") { tester.cancel(providerID: providerID) }
+                    .buttonStyle(SnapAISecondaryButtonStyle(compact: true))
+            } else {
+                Button("检查模型权限") { confirmVerification = true }
+                    .buttonStyle(SnapAISecondaryButtonStyle(compact: true))
+                    .disabled(!provider.isEnabled || ProviderModelCatalog.groupedModels(
+                        for: provider, query: searchText, filter: filter).isEmpty
+                        || (provider.requiresAPIKey && provider.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
+            }
             if !provider.isAppleOnDevice {
                 TextField("手动添加模型 ID（回车立即添加并启用）", text: $manualModelID)
                     .accessibilityLabel("手动添加模型 ID")

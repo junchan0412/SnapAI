@@ -3,6 +3,16 @@ import SnapAILogic
 
 @MainActor
 extension ResultViewModel {
+    var minimalFailureDiagnostic: String {
+        let provider = settings.providers.first { $0.id == activeRequestProviderID }
+        let detail = SensitiveTextSanitizer.sanitizedMessage(errorMessage ?? "无错误", limit: 300)
+        let status = detail.range(of: #"HTTP \d{3}"#, options: .regularExpression).map { String(detail[$0]) } ?? "未知"
+        let model = SensitiveTextSanitizer.sanitizedMessage(activeModelName, limit: 120)
+        return "协议：\(provider?.protocolDisplayBadge ?? "未知")\n模型：\(MarkdownExportSafety.metadata(model, fallback: "未选择", maxLength: 120))\n状态：\(status)\n类别：\(errorRecoveryCode ?? "未知")"
+    }
+    func copyMinimalFailureDiagnostic() {
+        operationCoordinator.copy(text: minimalFailureDiagnostic, successMessage: "已复制最小失败摘要", emptyMessage: "暂无失败摘要")
+    }
     var privacyProtectionStatusText: String? {
         submissionPrivacy?.protectionSummaryText
     }

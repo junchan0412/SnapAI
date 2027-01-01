@@ -519,6 +519,9 @@ private final class AppRuntimeSmokeDelegate: NSObject, NSApplicationDelegate {
                   "legacy dimensions fit the new controls while larger saved dimensions are preserved")
             check(settings.panelWidth == width && settings.panelHeight == height,
                   "opening a result window does not rewrite saved custom dimensions")
+            controller.resetSize()
+            check(settings.panelWidth == AppSettings.defaultPanelWidth && settings.panelHeight == AppSettings.defaultPanelHeight,
+                  "reset restores and persists the default panel dimensions")
             controller.hide()
             await waitUntil("the size-test window closes") { !window.isVisible }
             if window.isVisible { recordWindowDiagnostic(name, window: window, vm: vm) }

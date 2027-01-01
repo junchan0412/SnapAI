@@ -62,6 +62,11 @@ struct SettingsView: View {
             modelLoader.cancelAll()
             tester.cancelAll()
         }
+        .onReceive(NotificationCenter.default.publisher(for: .snapAIHistoryPolicyRequested)) { notification in
+            guard (notification.object as? AppSettings) === settings else { return }
+            navigation.select(.history)
+            navigation.showHistoryRetention = true
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
             flushDeferredSave()
         }
@@ -162,6 +167,7 @@ struct SettingsView: View {
             if let history = navigation.history {
                 HistoryWindowView(settings: settings, model: history, reopen: onReopenHistory,
                                   resume: onResumeConversation, onSettingsCommit: commit,
+                                  retentionRequested: navigation.showHistoryRetention,
                                   editInWorkspace: { entry in
                                       try workspaceInput.model.prefillFromHistory(entry)
                                       navigation.select(.workspace)

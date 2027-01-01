@@ -2,11 +2,16 @@
 
 SnapAI 是一款原生 macOS 菜单栏 AI 助手。选中文字就能翻译、润色、总结或解释代码，也可以在工作台写问题、附加图片，或接着上次的对话继续。
 
-[下载 SnapAI 4.3.0（Apple Silicon）](https://github.com/junchan0412/SnapAI/releases/download/v4.3.0/SnapAI-v4.3.0.zip) · [发布说明](docs/releases/RELEASE_NOTES_4.3.0.md) · [文档索引](docs/README.md)
+[下载 SnapAI 4.4.0（Apple Silicon）](https://github.com/junchan0412/SnapAI/releases/download/v4.4.0/SnapAI-v4.4.0.zip) · [发布说明](docs/releases/RELEASE_NOTES_4.4.0.md) · [文档索引](docs/README.md)
 
 ![工作台的提问区、常用动作和最近记录](docs/screenshots/snapai-workspace-light.png)
 
-## 当前版本 4.3.0
+## 当前版本 4.4.0
+
+- 结果窗手动选择模型后默认只使用该模型；可单次允许备用，并遵守全局回退范围和隐私限制。
+- 在 AI 服务商页点击「检查模型权限」，可批量检查已启用模型或整个目录。检查仅发送极小测试内容，可能产生服务商费用；模型验证与配置就绪独立。
+- 回退支持同服务商、跨服务商或白名单，以及仅对超时、断网、408/429/5xx 回退。请求记录明确显示实际服务商与回退原因，匿名导出仍不含端点或正文。
+- 结果窗提供恢复默认尺寸、错误详情与最小失败摘要。更多说明见 [4.4.0 发布说明](docs/releases/RELEASE_NOTES_4.4.0.md)。
 
 - 菜单栏启动时按需加载窗口与请求组件。浮窗隐藏后短时间内可直接复用，持续隐藏时释放不再使用的视图，保留草稿与回答。
 - 导入大图和截图时先降低解码尺寸，保留原有的上传尺寸和字节限制。本机 OCR 使用独立进程，识别完成后释放模型缓存。详见[内存实测](docs/baselines/RUNTIME_MEMORY_BASELINE.md)。

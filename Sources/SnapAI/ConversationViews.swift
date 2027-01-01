@@ -58,6 +58,12 @@ struct ConversationLibraryView: View {
                     Text(query.isEmpty ? "开启完整历史记录后，多轮问答会自动保存在本机。" : "试试其他关键词。")
                         .font(SnapAIUI.Typography.metaText)
                         .foregroundStyle(.secondary)
+                    if query.isEmpty {
+                        Button("打开历史保留策略") {
+                            if !embedded { dismiss() }
+                            NotificationCenter.default.post(name: .snapAIHistoryPolicyRequested, object: settings)
+                        }
+                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -171,6 +177,11 @@ struct ConversationLibraryView: View {
         case .failure: error = "恢复失败，请稍后重试。"
         }
     }
+}
+
+extension Notification.Name {
+    static let snapAIHistoryPolicyRequested = Notification.Name("SnapAI.HistoryPolicyRequested")
+    static let snapAIShowHistoryRetention = Notification.Name("SnapAI.ShowHistoryRetention")
 }
 
 /// 结果面板内联多轮对话流视图：展示当前生成轮之前的历史问答，并支持一键从任一轮回复创建分支。

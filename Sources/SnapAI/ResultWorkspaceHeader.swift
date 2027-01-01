@@ -6,6 +6,7 @@ struct ResultWorkspaceHeader: View {
     let actions: [AIAction]
     let modelName: String
     let providerName: String
+    var providerID: String = ""
     let switchableModels: [(provider: AIProvider, model: String)]
     let isStreaming: Bool
     var isPresenting = false
@@ -18,6 +19,7 @@ struct ResultWorkspaceHeader: View {
     var onChangeLanguage: (TargetLanguage) -> Void
     var onOpenSavedSessions: () -> Void = {}
     var onOpenModelCompare: (() -> Void)? = nil
+    var onResetSize: () -> Void = {}
     var onClose: () -> Void
 
     private var statusBadgeText: String? {
@@ -34,7 +36,7 @@ struct ResultWorkspaceHeader: View {
     }
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 4) {
             actionMenu
 
             if isTranslation {
@@ -62,24 +64,13 @@ struct ResultWorkspaceHeader: View {
             Spacer(minLength: 6)
 
             HStack(spacing: 2) {
-                if let onOpenModelCompare {
-                    Button(action: onOpenModelCompare) {
-                        Image(systemName: "rectangle.split.2x1")
-                    }
-                    .buttonStyle(SnapAIIconButtonStyle(size: 26, circular: false))
-                    .disabled(isStreaming)
-                    .help("双模型对照")
-                    .accessibilityLabel("打开双模型对照")
-                }
-
-                Button(action: onOpenSavedSessions) {
-                    Image(systemName: "clock.arrow.circlepath")
-                }
-                .buttonStyle(SnapAIIconButtonStyle(size: 26, circular: false))
-                .disabled(isStreaming)
-                .help("恢复已保存会话")
-                .accessibilityLabel("恢复已保存会话")
-
+                Menu {
+                    Button("恢复默认窗口大小", action: onResetSize)
+                    Button("恢复已保存会话", action: onOpenSavedSessions).disabled(isStreaming)
+                    if let onOpenModelCompare { Button("双模型对照", action: onOpenModelCompare).disabled(isStreaming) }
+                } label: { Image(systemName: "ellipsis") }
+                    .menuStyle(.borderlessButton).fixedSize()
+                    .accessibilityLabel("更多窗口操作")
                 Button { isPinned.toggle() } label: {
                     Image(systemName: ResultPinCommand.systemImage(isPinned: isPinned))
                         .foregroundStyle(isPinned ? Color.accentColor : .secondary)
@@ -130,7 +121,8 @@ struct ResultWorkspaceHeader: View {
             }
         }
         .buttonStyle(SnapAIChipButtonStyle(active: true))
-        .fixedSize()
+        .frame(maxWidth: 160)
+        .layoutPriority(1)
         .disabled(isStreaming || actions.count < 2)
         .help(isStreaming ? "生成完成后可切换动作" : "切换动作并重新处理")
         .accessibilityLabel("当前动作：\(action.name)")
@@ -164,7 +156,7 @@ struct ResultWorkspaceHeader: View {
                     Button {
                         onSwitchModel(item.provider.id, item.model)
                     } label: {
-                        let isCurrent = item.model == modelName && (providerName.isEmpty || item.provider.name == providerName)
+                        let isCurrent = item.model == modelName && item.provider.id == providerID
                         if isCurrent {
                             Label("\(item.provider.name) · \(item.model)", systemImage: "checkmark")
                         } else {
@@ -190,9 +182,9 @@ struct ResultWorkspaceHeader: View {
             }
         }
         .buttonStyle(SnapAIChipButtonStyle())
-        .fixedSize()
+        .frame(maxWidth: 180)
         .disabled(isStreaming || (!isTranslation && switchableModels.isEmpty))
-        .help(isTranslation ? "切换翻译引擎并重译" : providerName.isEmpty ? displayModelTitle : "\(providerName) · \(displayModelTitle)（点击切换模型并重试）")
+        .help(isTranslation ? "切换翻译引擎并重译" : providerName.isEmpty ? displayModelTitle : "\(providerName) · \(displayModelTitle)（切换后仅用所选模型重试）")
         .accessibilityLabel(isTranslation ? "翻译引擎：" + action.translationEngine.title : "当前模型：\(displayModelTitle)")
     }
 
@@ -220,7 +212,7 @@ struct ResultWorkspaceHeader: View {
             }
         }
         .buttonStyle(SnapAIChipButtonStyle())
-        .fixedSize()
+        .frame(maxWidth: 170)
         .disabled(isStreaming)
         .help(isStreaming ? "生成完成后可切换目标语言" : "切换目标语言并重新翻译")
         .accessibilityLabel("目标语言：\(targetLanguage.rawValue)")

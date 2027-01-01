@@ -45,6 +45,7 @@ struct ProviderSettingsSection: View {
     @State private var editingModel: ModelSelection?
     @State private var dropTargetProviderID: String?
     @State private var selectedTestModels: [String: String] = [:]
+    @State private var checkingModels = false
     @StateObject private var copyToast = SnapAITransientState<String>()
     @FocusState private var editorFocus: EditorFocus?
 
@@ -108,6 +109,21 @@ struct ProviderSettingsSection: View {
             enabledModelSearchText = ""
             ui.newModelName = ""
         }
+        .confirmationDialog("检查模型访问权限", isPresented: $checkingModels, titleVisibility: .visible) {
+            if let provider = selectedProvider {
+                Button("检查已启用模型（\(provider.enabledModelNames.count) 个）") {
+                    tester.verifyModels(providerID: provider.id, names: provider.enabledModelNames,
+                                        settings: settings, onChange: commit)
+                }
+                Button("检查整个目录（\(provider.models.count) 个）") {
+                    tester.verifyModels(providerID: provider.id, names: provider.models.map(\.name),
+                                        settings: settings, onChange: commit)
+                }
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("先读取服务商模型目录，再逐个发送极小的 hi 请求，可能产生费用。不发送草稿或历史。")
+        }
         .sheet(isPresented: $showPresetStore) {
             ProviderPresetStoreSheet(settings: settings) { preset in
                 addProviderFromPreset(preset)
@@ -128,6 +144,7 @@ struct ProviderSettingsSection: View {
                     providerID: pid,
                     settings: settings,
                     modelLoader: modelLoader,
+                    tester: tester,
                     onChange: onChange,
                     commit: commit
                 ) { entry in
@@ -137,14 +154,19 @@ struct ProviderSettingsSection: View {
         }
         .sheet(item: $editingModel) { selection in
             if let provider = settings.providers.first(where: { $0.id == selection.providerID }) {
-                ModelMetadataEditor(provider: provider, entry: selection.entry) { metadata in
+                ModelMetadataEditor(provider: provider, entry: selection.entry, onSave: { metadata in
                     guard SettingsPageBinding.setModelValue(settings,
                                                              providerID: provider.id,
                                                              modelName: selection.entry.name,
                                                              keyPath: \.metadata,
                                                              to: metadata) else { return }
                     commit()
-                }
+                }, onSaveVerificationNote: { note in
+                    _ = SettingsPageBinding.setModelValue(settings, providerID: provider.id,
+                                                         modelName: selection.entry.name,
+                                                         keyPath: \.verificationNote, to: note)
+                    commit()
+                })
             }
         }
         .confirmationDialog(
@@ -997,6 +1019,16 @@ struct ProviderSettingsSection: View {
 
                 // 连通性检测行
                 connectionTestRow(provider)
+                let validChecks = provider.models.compactMap { entry in
+                    entry.verification.flatMap { $0.isCurrent(for: provider) ? $0 : nil }
+                }
+                Text("配置检查：密钥\(provider.requiresAPIKey ? (provider.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "缺失" : "已填写，非鉴权结果") : "非必需") · 端点\(preview.isValid ? "格式有效" : "格式无效") · 启用 \(provider.enabledModelNames.count) 个模型 · 当前配置已验证 \(validChecks.count)/\(provider.models.count) 个，拒绝 \(validChecks.filter { $0.status == .denied }.count) 个")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .padding(.horizontal, 14).padding(.bottom, 11)
+                if let summary = tester.catalogSummary(for: provider) {
+                    Text(summary).font(.caption)
+                        .foregroundStyle(.secondary).padding(.horizontal, 14).padding(.bottom, 11)
+                }
             }
         }
     }
@@ -1090,6 +1122,10 @@ struct ProviderSettingsSection: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
+
+            Button("检查模型权限") { checkingModels = true }
+                .disabled(tester.isTesting(provider.id) || provider.models.isEmpty || !canTest)
+                .help("逐模型检查调用权限，不把 /models 连通当成模型可用")
 
             Spacer(minLength: 0)
         }
@@ -1282,6 +1318,21 @@ struct ProviderSettingsSection: View {
                 ModelCapabilityBadgesRow(capability: capability,
                                          hasOverrides: entry.metadata.hasCapabilityOverrides,
                                          hasPricing: hasPricing)
+                let currentVerification = entry.verification.flatMap { $0.isCurrent(for: provider) ? $0 : nil }
+                Text(currentVerification?.status.title
+                     ?? "未验证模型权限")
+                    .font(.caption).foregroundStyle(currentVerification?.status == .denied ? .red : .secondary)
+                if let verification = entry.verification {
+                    if let status = verification.httpStatus {
+                        Text("HTTP \(status)" + (status == 401 ? " · 密钥鉴权拒绝" : status == 403 ? " · 模型/账号权限拒绝" : status == 404 ? " · 检查模型 ID 与端点路径" : ""))
+                            .font(.caption2).foregroundStyle(.secondary)
+                    }
+                    Text((currentVerification == nil ? "历史验证（已失效）：" : "验证：") + verification.checkedAt.formatted(date: .abbreviated, time: .shortened))
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
+                if !entry.verificationNote.isEmpty {
+                    Text(entry.verificationNote).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -1611,7 +1662,7 @@ struct ProviderSettingsSection: View {
             }
         }
         if readiness.isReady {
-            return "\(provider.enabledModelNames.count) 个启用模型 · 就绪"
+            return "\(provider.enabledModelNames.count) 个启用模型 · 配置有效（权限另验）"
         }
         return readiness.displayText
     }
@@ -1626,7 +1677,7 @@ struct ProviderSettingsSection: View {
             case .failure(let error): return ProviderConnectionErrorDiagnostic.classify(error, provider: provider).categoryTitle
             }
         }
-        return readiness.isReady ? "配置就绪 · \(provider.enabledModelNames.count) 个模型" : readiness.displayText
+        return readiness.isReady ? "配置有效 · \(provider.enabledModelNames.count) 个模型（调用权限需另验）" : readiness.displayText
     }
 
     private func statusDotColor(_ provider: AIProvider,

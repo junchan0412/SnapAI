@@ -347,6 +347,23 @@ package struct AIRequestDiagnostics: Equatable {
     package var candidateUnavailabilitySummary: String
     package var candidateUnavailabilityRecoverySuggestion: String
     package var attempts: [AIRequestAttemptDiagnostic]
+    package var fallbackRestriction: String? = nil
+
+    package var finalRouteSummary: String {
+        let requested = attempts.filter { $0.status != .skipped }
+        let route = requested.last?.route
+        let name = route.map { $0.diagnosticProviderName + " / " + $0.diagnosticModelName } ?? "尚未请求"
+        let fallback = requested.count > 1 ? "已回退" : "未回退"
+        let reason = attempts.first { $0.fallbackDecision?.shouldTryNext == true }?.message
+        let reasonCode = Self.recoveryCode(forErrorMessage: reason)
+        let reasons = ["network": "网络连接异常或超时", "provider-service": "服务商暂时异常",
+                       "rate-limit": "服务商限流", "quota": "服务商额度不足", "api-key": "鉴权失败",
+                       "permission": "模型权限拒绝", "model-not-found": "模型或端点不存在",
+                       "context-limit": "上下文超限", "invalid-request": "请求参数不匹配"]
+        let explanation = reason.map { _ in " · 回退原因：" + (reasons[reasonCode ?? ""] ?? "请求未完成") } ?? ""
+        return "实际：" + name + " · " + fallback + " · "
+            + (fallbackRestriction ?? (fallbackEnabled ? "允许备用" : "自动备用关闭")) + explanation
+    }
 
     package var summaryText: String {
         summaryText(includeAttemptMessages: true)

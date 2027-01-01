@@ -21,6 +21,11 @@ extension AppSettings {
         exportSettings.iCloudLastRemoteDeviceID = ""
         exportSettings.iCloudHasLocalChanges = false
         exportSettings.onboardingDone = true
+        for providerIndex in exportSettings.providers.indices {
+            for modelIndex in exportSettings.providers[providerIndex].models.indices {
+                exportSettings.providers[providerIndex].models[modelIndex].verification = nil
+            }
+        }
         return try? JSONEncoder().encode(exportSettings)
     }
 
@@ -81,7 +86,7 @@ extension AppSettings {
                                                  maxLength: importedProviderBaseURLLimit,
                                                  fallback: "")
             copy.customUserAgent = sanitizedCustomUserAgent(provider.customUserAgent)
-            copy.models = sanitizedImportedModels(provider.models)
+            copy.models = sanitizedImportedModels(provider.models, preserveVerification: true)
             copy.customHeaders = sanitizedImportedCustomHeaders(provider.customHeaders, preserveSensitiveValues: true)
             copy.temperature = sanitizedImportedProviderTemperature(provider.temperature)
             copy.maxTokens = sanitizedImportedMaxTokens(provider.maxTokens)
@@ -149,7 +154,7 @@ extension AppSettings {
         return min(max(value, range.lowerBound), range.upperBound)
     }
 
-    package static func sanitizedImportedModels(_ models: [AIModelEntry]) -> [AIModelEntry] {
+    package static func sanitizedImportedModels(_ models: [AIModelEntry], preserveVerification: Bool = false) -> [AIModelEntry] {
         var seenNames = Set<String>()
         return models.prefix(importedModelLimit).compactMap { model in
             let name = limitedImportedString(model.name.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -157,7 +162,10 @@ extension AppSettings {
                                              fallback: "")
             guard !name.isEmpty,
                   seenNames.insert(name).inserted else { return nil }
-            return AIModelEntry(name: name, enabled: model.enabled, metadata: model.metadata.sanitized)
+            var entry = AIModelEntry(name: name, enabled: model.enabled, metadata: model.metadata.sanitized)
+            entry.verificationNote = String(model.verificationNote.prefix(1_000))
+            entry.verification = preserveVerification && name == model.name ? model.verification : nil
+            return entry
         }
     }
 
@@ -396,12 +404,14 @@ extension AppSettings {
     private static func isLegacyDefaultRedactionRules(_ rules: [PrivacyRedactionRule]) -> Bool {
         let legacy = legacyDefaultRedactionRules()
         guard rules.count == legacy.count else { return false }
-        return zip(rules, legacy).allSatisfy { current, expected in
+        var earliest = legacy
+        earliest[2].pattern = #"(?i)\b(?:sk|api|key|token|secret)[-_]?[a-z0-9]{12,}\b"#
+        return [legacy, earliest].contains { defaults in zip(rules, defaults).allSatisfy { current, expected in
             current.name == expected.name &&
             current.pattern == expected.pattern &&
             current.replacement == expected.replacement &&
             current.isEnabled == expected.isEnabled
-        }
+        } }
     }
 
     private static func legacyDefaultRedactionRules() -> [PrivacyRedactionRule] {

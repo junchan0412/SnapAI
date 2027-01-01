@@ -506,6 +506,21 @@ func testSettingsClampsStoredPanelDimensions() {
            "settings decode clamps undersized stored result window width")
     expect(decoded.panelHeight == AppSettings.importedPanelHeightRange.upperBound,
            "settings decode clamps oversized stored result window height")
+
+    let legacyDefaults = AppSettings()
+    legacyDefaults.panelWidth = 600
+    legacyDefaults.panelHeight = 640
+    legacyDefaults.applyMigrations(from: 2)
+    expect(legacyDefaults.panelWidth == AppSettings.defaultPanelWidth
+           && legacyDefaults.panelHeight == AppSettings.defaultPanelHeight,
+           "settings migration expands the previous default result window")
+
+    let userSized = AppSettings()
+    userSized.panelWidth = 720
+    userSized.panelHeight = 640
+    userSized.applyMigrations(from: 2)
+    expect(userSized.panelWidth == 720 && userSized.panelHeight == 640,
+           "settings migration preserves a previously resized result window")
 }
 
 func testSettingsCodablePreservesRoutingAndHistoryPreferences() {
@@ -586,7 +601,7 @@ func testSettingsExportConfigurationOmitsSecretsAndHistory() {
     expect(exported.providers.first?.apiKey == "", "exported config decodes with empty api key")
     expect(exported.history.isEmpty, "exported config clears history")
     expect(exported.actionUsageCounts.isEmpty, "exported config clears action usage statistics")
-    expect(exported.panelWidth == 600 && exported.panelHeight == 640,
+    expect(exported.panelWidth == 780 && exported.panelHeight == 720,
            "exported config resets window dimensions")
     expect(!exported.iCloudSyncEnabled, "exported config does not enable iCloud sync on import")
     expect(exported.historyContentStorage == .metadataOnly, "exported config preserves history content storage preference")

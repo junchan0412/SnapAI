@@ -175,6 +175,9 @@ struct ConfigMigrationSettingsSection: View {
         settings.typewriterSpeed = imported.typewriterSpeed
         settings.autoRouteEnabled = imported.autoRouteEnabled
         settings.fallbackEnabled = imported.fallbackEnabled
+        settings.fallbackBoundary = imported.fallbackBoundary
+        settings.fallbackErrorPolicy = imported.fallbackErrorPolicy
+        settings.fallbackProviderAllowlist = imported.fallbackProviderAllowlist
         settings.routingPreference = imported.routingPreference
         settings.workModePreset = imported.workModePreset
         settings.privacyPreviewEnabled = imported.privacyPreviewEnabled
